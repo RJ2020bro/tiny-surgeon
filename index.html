@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0101">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="Tiny Surgeon: steer a magnetic origami microrobot upstream through real-looking blood vessels to clear a stroke-causing clot.">
+<title>Tiny Surgeon</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.json">
+<style>
+  :root { --ink: #f6ece6; --dim: rgba(246,236,230,.62); --line: rgba(246,236,230,.16); --warm: #ffcfb8; --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #0b0101; overflow: hidden; color: var(--ink);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .layer { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .45s ease; }
+  .layer.show { opacity: 1; pointer-events: auto; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+
+  /* title */
+  #title { display: flex; flex-direction: column; justify-content: flex-end; padding: calc(28px + var(--safe-t)) 28px calc(40px + var(--safe-b));
+    background: linear-gradient(180deg, rgba(8,0,0,.0) 35%, rgba(8,0,0,.72) 100%); }
+  .eyebrow { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); margin-bottom: 10px; }
+  h1 { font-weight: 300; font-size: clamp(44px, 12vw, 84px); letter-spacing: -.02em; line-height: .95; margin: 0 0 14px; }
+  .lede { max-width: 30ch; color: var(--dim); margin: 0 0 28px; font-size: 16px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .btn { pointer-events: auto; border: 0; border-radius: 999px; padding: 15px 34px; background: var(--ink); color: #1a0504; font-weight: 600; font-size: 16px; letter-spacing: .01em;
+    box-shadow: 0 10px 40px rgba(255,120,90,.18); transition: transform .15s ease; }
+  .btn:active { transform: scale(.97); }
+  .ghost { pointer-events: auto; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 14px 22px; color: var(--ink); }
+  #best { margin-top: 18px; font-size: 13px; color: var(--dim); min-height: 1em; }
+
+  /* hud */
+  #hud { pointer-events: none; }
+  #hud.show { pointer-events: none; }
+  .top { position: absolute; left: 0; right: 0; top: 0; padding: calc(12px + var(--safe-t)) 16px 0; display: flex; align-items: center; gap: 14px; }
+  #timer { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--dim); min-width: 44px; }
+  .bar { flex: 1; height: 3px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  #bar-fill { height: 100%; background: var(--warm); transform-origin: left; transform: scaleX(0); transition: transform .2s linear; }
+  #pause { pointer-events: auto; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: rgba(10,0,0,.25); position: relative; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  #pause::before, #pause::after { content: ""; position: absolute; top: 12px; width: 3px; height: 13px; background: var(--ink); border-radius: 2px; }
+  #pause::before { left: 14px; } #pause::after { right: 14px; }
+  .sub { position: absolute; top: calc(56px + var(--safe-t)); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  #ecg { width: 160px; height: 44px; opacity: 0; transition: opacity .4s; }
+  #ecg.show { opacity: .9; }
+  #clot-hp { width: min(60vw, 280px); opacity: 0; transition: opacity .4s; text-align: center; }
+  #clot-hp.show { opacity: 1; }
+  #clot-hp .bar { height: 5px; margin-bottom: 6px; }
+  #clot-fill { height: 100%; background: linear-gradient(90deg, #7a1410, #c0392b); transform-origin: left; }
+  #caught { font-size: 12px; color: var(--dim); }
+  #hint { position: absolute; left: 50%; bottom: calc(118px + var(--safe-b)); transform: translate(-50%, 8px); width: min(86vw, 420px); text-align: center;
+    background: rgba(12,1,1,.5); border: 1px solid var(--line); border-radius: 14px; padding: 11px 16px; font-size: 14px; opacity: 0; transition: opacity .35s, transform .35s;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  #hint.show { opacity: 1; transform: translate(-50%, 0); }
+  #flowtag { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--warm); opacity: 0; transition: opacity .25s; }
+  #flowtag.show { opacity: .8; }
+  #fold { position: absolute; right: calc(22px + env(safe-area-inset-right)); bottom: calc(26px + var(--safe-b)); width: 84px; height: 84px; border-radius: 50%; border: 0; pointer-events: none;
+    background: conic-gradient(var(--warm) calc(var(--f, 0) * 360deg), rgba(246,236,230,.14) 0); padding: 3px; opacity: 0; transition: opacity .3s; touch-action: none; }
+  #fold.show { opacity: 1; pointer-events: auto; }
+  #fold span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: rgba(14,2,2,.62); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #pad { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 1px solid rgba(246,236,230,.22); opacity: 0; transition: opacity .15s; pointer-events: none; }
+  #pad.show { opacity: 1; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; border-radius: 50%; background: rgba(246,236,230,.28); }
+
+  /* intro / cards */
+  #intro { display: grid; place-items: start center; padding-top: 24vh; text-align: center; pointer-events: none; }
+  #intro.show { pointer-events: none; }
+  #intro-name { font-size: clamp(32px, 8vw, 54px); font-weight: 300; letter-spacing: -.01em; }
+  #intro-place { color: var(--dim); font-size: 13px; letter-spacing: .14em; text-transform: uppercase; margin-top: 6px; }
+  .sheet { display: grid; place-items: center; padding: 24px; background: rgba(6,0,0,.55); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .panel { width: min(92vw, 440px); max-height: 86vh; overflow: auto; padding: 28px 26px; border: 1px solid var(--line); border-radius: 22px; background: rgba(20,4,4,.55); }
+  .panel h2 { font-weight: 400; font-size: 28px; margin: 0 0 4px; letter-spacing: -.01em; }
+  .big { font-size: 40px; font-weight: 300; font-variant-numeric: tabular-nums; margin: 12px 0 2px; }
+  .stars { display: flex; gap: 8px; margin: 8px 0 16px; }
+  .star { width: 18px; height: 18px; clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); background: rgba(246,236,230,.18); }
+  .star.on { background: var(--warm); }
+  .fact { color: var(--dim); font-size: 14px; border-top: 1px solid var(--line); padding-top: 14px; margin: 6px 0 22px; }
+  .muted { color: var(--dim); font-size: 13px; }
+  #science ul { padding-left: 18px; margin: 12px 0 20px; color: var(--dim); font-size: 14px; }
+  #science li { margin-bottom: 10px; }
+  #science a { color: var(--warm); }
+  #paused { z-index: 5; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<section id="title" class="layer show">
+  <div class="eyebrow">A microrobot game</div>
+  <h1>Tiny<br>Surgeon</h1>
+  <p class="lede">Steer a magnetic origami robot upstream through the bloodstream and clear the clot behind a stroke.</p>
+  <div class="row">
+    <button id="play" class="btn">Play</button>
+    <button id="sci-open" class="ghost">The real science</button>
+  </div>
+  <div id="best"></div>
+</section>
+
+<section id="hud" class="layer">
+  <div class="top">
+    <div id="timer">0.0</div>
+    <div class="bar"><div id="bar-fill"></div></div>
+    <button id="pause" aria-label="Pause"></button>
+  </div>
+  <div class="sub">
+    <canvas id="ecg"></canvas>
+    <div id="clot-hp"><div class="bar"><div id="clot-fill"></div></div><div id="caught"></div></div>
+  </div>
+  <div id="flowtag">Pushed back</div>
+  <div id="hint"></div>
+  <button id="fold" aria-label="Fold"><span>Fold</span></button>
+  <div id="lvl-name" hidden></div><div id="lvl-place" hidden></div>
+</section>
+<div id="pad"><div id="knob"></div></div>
+
+<section id="intro" class="layer"><div><div id="intro-name"></div><div id="intro-place"></div></div></section>
+
+<section id="card" class="layer sheet">
+  <div class="panel">
+    <h2 id="card-title"></h2>
+    <div class="big" id="card-time"></div>
+    <div class="stars" id="card-stars"></div>
+    <div class="muted" id="card-extra"></div>
+    <p class="fact" id="card-fact"></p>
+    <div class="row"><button id="card-next" class="btn">Next</button><button id="card-retry" class="ghost">Retry</button></div>
+  </div>
+</section>
+
+<section id="end" class="layer sheet">
+  <div class="panel">
+    <h2>Patient saved</h2>
+    <div class="big" id="end-time"></div>
+    <div class="muted" id="end-stars"></div>
+    <div class="muted" id="end-best"></div>
+    <p class="fact">Every minute a large-vessel stroke goes untreated, the brain loses about 1.9 million neurons (Saver, Stroke 2006). Speed is the whole game in real life too.</p>
+    <div class="row"><button id="again" class="btn">Play again</button><button id="sci-open2" class="ghost">The real science</button></div>
+  </div>
+</section>
+
+<section id="science" class="layer sheet">
+  <div class="panel">
+    <h2>The real science</h2>
+    <ul>
+      <li><b>Flow is slow at the wall.</b> Blood in a vessel follows a roughly parabolic profile: fastest in the center, near zero at the wall. A 2021 microrobot swarm used this to roll upstream along vessel walls (<a href="https://www.nature.com/articles/s42256-020-00275-x" target="_blank" rel="noopener">Ahmed et al., Nature Machine Intelligence</a>).</li>
+      <li><b>Veins have valves.</b> Flaps in leg veins open with forward flow and close to stop backflow.</li>
+      <li><b>Arteries pulse.</b> Each heartbeat sends a fast surge, then flow slows until the next beat.</li>
+      <li><b>Narrowings make jets.</b> The same blood squeezing through a smaller opening speeds up. Halve the width and it runs about four times faster.</li>
+      <li><b>Kresling origami.</b> The robot is a twisted, folded tube that shortens when compressed and can snap between stable shapes, so it can store energy like a spring.</li>
+      <li><b>Clot-busting microrobots are real research.</b> Teams are testing magnetic robots that spin against clots to break them up (<a href="https://www.nsf.gov/eng/updates/blood-clot-busting-microrobots" target="_blank" rel="noopener">NSF</a>).</li>
+    </ul>
+    <p class="muted">Sizes and speeds are scaled so the game is playable. Red blood cells are shown far larger than life.</p>
+    <button id="sci-close" class="btn">Back</button>
+  </div>
+</section>
+
+<section id="paused" class="layer sheet">
+  <div class="panel"><h2>Paused</h2><p class="muted">Take a breath.</p><div class="row"><button id="resume" class="btn">Resume</button><button id="quit" class="ghost">Quit</button></div></div>
+</section>
+
+<script src="game.js"></script>
+</body>
+</html>

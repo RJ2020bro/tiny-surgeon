@@ -1,0 +1,39 @@
+# Tiny Surgeon
+
+Steer a magnetic origami microrobot upstream through the bloodstream and clear the clot behind a stroke. Four short stages, about five minutes in all. Built for phones first (one thumb to steer, one button to fold).
+
+**Play:** https://rj2020bro.github.io/tiny-surgeon/
+
+## Stages
+
+1. **Leg vein.** Blood is fastest mid-vessel and nearly still at the wall, so you hug the wall. Vein valves open only on the flow surge; slip through the edge of the slit.
+2. **Heartbeat.** Pulsatile artery flow. Paired plaques push you off the wall, so you cross them between beats.
+3. **The narrowing.** A stenosis speeds the jet up by the square of the narrowing. Fold the Kresling body to store energy and snap forward between beats.
+4. **The clot.** Press into the clot, snap to break it, and catch every piece that breaks off before it drifts downstream.
+
+## What is modeled
+
+- Poiseuille flow, `u = Umax (1 − r²/R²)`, with continuity in narrowings (`Umax ∝ (R0/R)²`).
+- Cardiac waveform (systolic peak, dicrotic notch) and breathing-phased venous flow with bicuspid valves.
+- The robot is a Kresling origami tube that shortens and twists when folded. The fold-and-snap move is a game version of its bistable spring behavior.
+- Wall-hugging upstream travel follows real microrobot work: Ahmed et al., *Nature Machine Intelligence* 3, 116–124 (2021).
+
+Sizes and speeds are scaled for play. Red blood cells are drawn far larger than life.
+
+## Graphics
+
+three.js with physically based materials, a robot-mounted spotlight with soft shadows, wrap-lit subsurface scattering on tissue, clearcoat for wet surfaces, a procedural endothelium normal map (cells stretched along the flow), exponential blood fog with lit plasma motes and a light shaft, restrained bloom and ACES tone mapping. Quality steps down on its own if the frame rate drops. Force a tier with `?gfx=full|phone|low`.
+
+## Build
+
+```
+npm install
+npm run build      # bundles src/ into game.js
+npm run playtest   # bot plays all four stages (needs a local server on :8123 and Playwright)
+```
+
+GitHub Pages serves `index.html` + `game.js` straight from the `main` branch root.
+
+## License
+
+MIT. See LICENSE and THIRD_PARTY_NOTICES.md.
