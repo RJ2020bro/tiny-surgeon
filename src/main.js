@@ -12,6 +12,7 @@ import { makeCellNormalMap } from './textures.js';
 import { makeKresling } from './robot.js';
 import { Audio } from './audio.js';
 import { Save } from './save.js';
+import { drawAngio } from './angio.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -21,18 +22,25 @@ const ROBOT_R = 0.11;
 const PHYS_DT = 1 / 60;
 
 // ---------- quality tiers ----------
-// full: post-processing, shadows, MSAA target. phone: direct render (no offscreen passes), no shadows.
-// low: also drops clearcoat, plasma motes and resolution. Auto mode steps down when frame rate sags.
+// full: PBR materials, post-processing, shadows. phone/low: Blinn-Phong twins of every material (same look, a fraction
+// of the shader cost), direct render, no shadow pass. Resolution scales with frame rate instead of rebuilding anything.
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const qs = new URLSearchParams(location.search);
 const TIERS = {
-  full:  { post: true,  shadows: true,  dpr: 2,    cells: 800, motes: 650, radial: 96, coat: true },
-  phone: { post: false, shadows: false, dpr: 1.4,  cells: 380, motes: 320, radial: 56, coat: true },
-  low:   { post: false, shadows: false, dpr: 1.0,  cells: 220, motes: 0,   radial: 40, coat: false },
+  full:  { post: true,  shadows: true,  dpr: 2,    cells: 800, motes: 650, radial: 96, lite: false },
+  phone: { post: false, shadows: false, dpr: 1.5,  cells: 260, motes: 200, radial: 48, lite: true },
+  low:   { post: false, shadows: false, dpr: 1.0,  cells: 160, motes: 0,   radial: 36, lite: true },
 };
 let gfxPref = qs.get('gfx') || Save.settings.gfx || 'auto';
-let tier = gfxPref !== 'auto' ? gfxPref : (isTouch ? 'phone' : 'full');
+const tier = gfxPref !== 'auto' ? gfxPref : (isTouch ? 'phone' : 'full');
 const T = () => TIERS[tier];
+const LITE = TIERS[tier].lite;
+// Phong twin for phones: keeps colour, maps and a wet highlight, drops clearcoat/PBR cost.
+function pbr(opts, spec = 0x3a2420, shin = 40) {
+  if (!LITE) return new THREE.MeshPhysicalMaterial(opts);
+  const o = { ...opts }; for (const k of ['roughness', 'clearcoat', 'clearcoatRoughness', 'metalness', 'sheen', 'sheenColor', 'sheenRoughness', 'iridescence']) delete o[k];
+  return new THREE.MeshPhongMaterial({ ...o, specular: spec, shininess: shin });
+}
 
 // ---------- renderer ----------
 const canvas = $('c');
@@ -164,10 +172,10 @@ function plaqueAt(s, th) {
 }
 const wallR = (s, th) => baseR(s) * (1 - plaqueAt(s, th));
 
-const wallMat = tissue(new THREE.MeshPhysicalMaterial({
+const wallMat = tissue(pbr({
   color: 0xffffff, vertexColors: true, map: cellTex.color, normalMap: cellTex.normal, normalScale: new THREE.Vector2(0.45, 0.45),
   roughness: 0.5, clearcoat: 1.0, clearcoatRoughness: 0.14, side: THREE.BackSide,
-}), { pulse: true });
+}, 0x4a2a24, 70), { pulse: true });
 
 function buildVessel() {
   if (vessel) { world.remove(vessel); vessel.geometry.dispose(); }
@@ -226,7 +234,7 @@ function rbcGeometry() {
   return g;
 }
 const RBC_GEO = rbcGeometry();
-const rbcMat = tissue(new THREE.MeshPhysicalMaterial({ color: 0x9a0e0a, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.2 }));
+const rbcMat = tissue(pbr({ color: 0x9a0e0a, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.2 }, 0x3a1612, 36));
 let rbc = null, cells = [];
 const camWorld = new THREE.Vector3();
 function buildCells() {
@@ -335,9 +343,9 @@ beam.position.z = 0.17;
 world.add(robot.group);
 
 // ---------- valves ----------
-const valveMat = tissue(new THREE.MeshPhysicalMaterial({
+const valveMat = tissue(pbr({
   color: 0xc06050, vertexColors: true, roughness: 0.42, clearcoat: 0.8, clearcoatRoughness: 0.2, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false,
-}));
+}, 0x50302a, 60));
 let valves = [];
 const VU = 18, VV = 8;
 function buildValves() {
@@ -392,7 +400,7 @@ function updateValveMeshes() {
 const wbcGeo = (() => { const g = mergeVertices(new THREE.IcosahedronGeometry(1, 4)); const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); const n = 0.06 * Math.sin(_v.x * 13) * Math.sin(_v.y * 11) * Math.sin(_v.z * 12) + 0.04 * Math.sin(_v.x * 29 + _v.z * 23);
     _v.multiplyScalar(1 + n); p.setXYZ(i, _v.x, _v.y, _v.z); } g.computeVertexNormals(); return g; })();
-const wbcMat = tissue(new THREE.MeshPhysicalMaterial({ color: 0xe8c8bc, roughness: 0.5, clearcoat: 0.5, clearcoatRoughness: 0.3 }));
+const wbcMat = tissue(pbr({ color: 0xe8c8bc, roughness: 0.5, clearcoat: 0.5, clearcoatRoughness: 0.3 }, 0x403030, 30));
 let wbcs = [];
 const WBC_R = 0.17;
 function buildWBC() {
@@ -408,9 +416,9 @@ function wbcLocal(w) { const r = wallR(w.s, w.a) - WBC_R * 0.85; return [Math.co
 
 // ---------- clot ----------
 let clot = null, frags = [];
-const clotMat = tissue(new THREE.MeshPhysicalMaterial({
+const clotMat = tissue(pbr({
   color: 0x6a0d0a, vertexColors: true, roughness: 0.5, clearcoat: 0.9, clearcoatRoughness: 0.25, normalMap: cellTex.normal, normalScale: new THREE.Vector2(1.6, 1.6),
-}), { dissolve: true });
+}, 0x6a3a34, 80), { dissolve: true });
 clotMat.userData.uDissolve = { value: 0 };
 function noisy(g, amt, seed, withColor) {
   const p = g.attributes.position, cols = withColor ? new Float32Array(p.count * 3) : null;
@@ -429,6 +437,7 @@ function noisy(g, amt, seed, withColor) {
   g.computeVertexNormals();
   return g;
 }
+const fragMat = pbr({ color: 0x9a1812, vertexColors: true, emissive: 0x5a0c08, roughness: 0.4, clearcoat: 0.8 }, 0x8a5048, 70);
 const fragGeo = noisy(mergeVertices(new THREE.IcosahedronGeometry(1, 3)), 0.25, 1.7, true);
 const CLOT_GAP = 2.05;
 function buildClot() {
@@ -452,7 +461,7 @@ const SPARKS = 48;
 const sparkGeo = new THREE.BufferGeometry();
 sparkGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPARKS * 3).fill(1e5), 3));
 const sparkVel = new Float32Array(SPARKS * 3), sparkLife = new Float32Array(SPARKS);
-const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ color: 0xffd2b8, size: 0.05, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ color: 0xffd2b8, size: 0.05, map: (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); const g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, '#fff'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })(), transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
 sparks.frustumCulled = false;
 world.add(sparks);
 let sparkHead = 0, sparksLive = 0;
@@ -534,8 +543,8 @@ function physics(h) {
   const cr = _v.set(1, 0, 0).applyQuaternion(camera.quaternion), cu = _sv.set(0, 1, 0).applyQuaternion(camera.quaternion);
   const wx = cr.x * jx + cu.x * jy, wy = cr.y * jx + cu.y * jy, wz = cr.z * jx + cu.z * jy;
   const LAT = 2.4;
-  state.vx += ((wx * _bf.n.x + wy * _bf.n.y + wz * _bf.n.z) * LAT - state.vx) * Math.min(1, h * 7);
-  state.vy += ((wx * _bf.b.x + wy * _bf.b.y + wz * _bf.b.z) * LAT - state.vy) * Math.min(1, h * 7);
+  state.vx += ((wx * _bf.n.x + wy * _bf.n.y + wz * _bf.n.z) * LAT - state.vx) * Math.min(1, h * 13);
+  state.vy += ((wx * _bf.b.x + wy * _bf.b.y + wz * _bf.b.z) * LAT - state.vy) * Math.min(1, h * 13);
 
   // fold / snap (Kresling bistable spring)
   if (playing && L.fold && (input.fold || k.Space)) { state.folding = true; state.fold = Math.min(1, state.fold + h / 0.7); }
@@ -610,7 +619,7 @@ function physics(h) {
 function spawnFrag(big) {
   const s = L.clot.s - CLOT_GAP + 0.1, R = baseR(s);
   const rr = 0.1 + Math.random() * 0.6, th = Math.random() * TAU;
-  const mesh = new THREE.Mesh(fragGeo, clotMat);
+  const mesh = new THREE.Mesh(fragGeo, fragMat);
   mesh.scale.setScalar((big ? 0.07 : 0.05) + Math.random() * 0.03);
   world.add(mesh);
   frags.push({ s, x: Math.cos(th) * rr * R, y: Math.sin(th) * rr * R, mesh, spin: new THREE.Vector3(Math.random(), Math.random(), Math.random()), age: 0 });
@@ -674,7 +683,7 @@ function visuals(dt) {
   if (lr > lim) { ox *= lim / lr; oy *= lim / lr; }
   _v.copy(_cf.p).addScaledVector(_cf.n, ox).addScaledVector(_cf.b, oy);
   if (!camInit) { camPos.copy(_v); camInit = true; }
-  camPos.lerp(_v, Math.min(1, dt * 6));
+  camPos.lerp(_v, Math.min(1, dt * 9));
   camera.position.copy(camPos);
   const shake = Save.settings.motion ? state.shake * 0.02 + (L.pulse === 'heart' ? Math.max(0, state.pulse - 0.6) * 0.004 : 0) : 0;
   if (shake) camera.position.addScaledVector(_cf.n, (Math.random() - 0.5) * shake).addScaledVector(_cf.b, (Math.random() - 0.5) * shake);
@@ -713,7 +722,7 @@ function visuals(dt) {
 }
 
 // ---------- HUD (throttled to 20 Hz) ----------
-let hudT = 0;
+let hudT = 0, radarTick = false;
 const radar = $('radar'), rctx = radar.getContext('2d');
 function updateHUD(dt) {
   hudT -= dt;
@@ -727,9 +736,40 @@ function updateHUD(dt) {
     $('clot-fill').style.transform = `scaleX(${clamp(state.hp / 100, 0, 1).toFixed(3)})`;
     $('caught').textContent = `${state.caught} caught · ${state.missed} escaped`;
   }
-  $('flowtag').classList.toggle('show', state.vs < -0.05 && state.time > 1);
+  const back = state.vs < -0.05 && state.time > 1;
+  $('flowtag').classList.toggle('show', back);
+  laneGuide(back);
+  foldCue();
   if (L.pulse === 'heart') drawECG();
-  drawRadar();
+  if ((radarTick = !radarTick)) drawRadar();
+}
+// When the stream is winning, point toward the roomiest stretch of wall, where the blood is slowest.
+const _p1 = new THREE.Vector3(), _p2 = new THREE.Vector3();
+let backFor = 0;
+function laneGuide(back) {
+  backFor = back ? backFor + 1 / 20 : 0;
+  const el = $('lane');
+  const R = baseR(state.s), rr = Math.hypot(state.x, state.y) / R;
+  if (backFor < 0.5 || rr > 0.72 || state.phase === 'drill') { el.classList.remove('show'); return; }
+  let best = 0, bestR = -1;
+  for (let a = 0; a < TAU; a += TAU / 16) { const w = wallR(state.s + 0.6, a); if (w > bestR) { bestR = w; best = a; } }
+  if (rr > 0.15) { const cur = Math.atan2(state.y, state.x); if (wallR(state.s + 0.6, cur) > bestR * 0.9) best = cur; }
+  frameAt(state.s, _bf);
+  _p1.copy(robot.group.position).project(camera);
+  _p2.copy(robot.group.position).addScaledVector(_bf.n, Math.cos(best) * 0.3).addScaledVector(_bf.b, Math.sin(best) * 0.3).project(camera);
+  const x1 = (_p1.x * 0.5 + 0.5) * innerWidth, y1 = (-_p1.y * 0.5 + 0.5) * innerHeight;
+  const ang = Math.atan2(-(_p2.y - _p1.y) * innerHeight, (_p2.x - _p1.x) * innerWidth);
+  const d = 70;
+  el.style.transform = `translate(${x1 + Math.cos(ang) * d}px, ${y1 + Math.sin(ang) * d}px) rotate(${ang}rad)`;
+  el.classList.add('show');
+}
+// In the narrowing and at the clot, light up Fold at the moment a release would land between heartbeats.
+function foldCue() {
+  const el = $('fold');
+  if (!L.fold) return;
+  const inSten = L.sten && state.s > L.sten.s0 - L.sten.ramp - 1.5 && state.s < L.sten.s0 + L.sten.len + 1;
+  const ph = L.beat ? (state.t / L.beat) % 1 : 0;
+  el.classList.toggle('cue', !!(inSten || state.phase === 'drill') && state.fold >= 0.55 && ph > 0.42 && ph < 0.95);
 }
 // Cross-section radar: where you are in the vessel and how fast the blood is at each point.
 function drawRadar() {
@@ -779,9 +819,11 @@ function hint(text, dur = 4) {
 }
 
 // ---------- screens ----------
-const SCREENS = ['title', 'stages', 'card', 'quiz', 'end', 'science', 'settings', 'paused'];
+const SCREENS = ['title', 'card', 'quiz', 'end', 'science', 'settings', 'paused'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
+  titleOn = id === 'title';
+  if (titleOn) renderMap();
   $('hud').classList.toggle('show', id === 'hud');
 }
 function starsFor(i, t, missed) {
@@ -790,6 +832,7 @@ function starsFor(i, t, missed) {
   if (LEVELS[i].clot) st = clamp(st - Math.floor(missed / 2), 1, 3);
   return st;
 }
+let titleOn = true;
 const starRow = (n, of = 3) => Array.from({ length: of }, (_, i) => `<span class="star ${i < n ? 'on' : ''}"></span>`).join('');
 
 function finishLevel() {
@@ -826,7 +869,7 @@ function openQuiz() {
       if (!right) box.children[order.indexOf(q.ok)].classList.add('right');
       if (right) { state.run[state.level].quiz = true; Save.quiz(state.level); Audio.catch(); } else Audio.miss();
       $('quiz-why').textContent = (right ? 'Right. ' : 'Not quite. ') + q.why; $('quiz-why').classList.add('show');
-      $('quiz-next').textContent = state.chain && state.level < LEVELS.length - 1 ? 'Next stage' : state.chain ? 'See results' : 'Back to stages';
+      $('quiz-next').textContent = state.chain && state.level < LEVELS.length - 1 ? 'Next stage' : state.chain ? 'See results' : 'Back to map';
       $('quiz-next').classList.remove('hidden');
     });
     box.appendChild(b);
@@ -834,7 +877,7 @@ function openQuiz() {
   show('quiz');
 }
 function nextAfterQuiz() {
-  if (!state.chain) { renderStages(); show('stages'); loadLevel(1, true); state.mode = 'title'; return; }
+  if (!state.chain) { loadLevel(1, true); state.mode = 'title'; show('title'); return; }
   if (state.level < LEVELS.length - 1) return startLevel(state.level + 1);
   const tot = state.run.reduce((a, r) => a + (r ? r.t : 0), 0);
   const st = state.run.reduce((a, r) => a + (r ? r.stars : 0), 0);
@@ -851,18 +894,26 @@ function nextAfterQuiz() {
   show('end');
   $('best').textContent = `Best run ${Save.data.bestRun.toFixed(1)} s`;
 }
-function renderStages() {
-  const box = $('stage-list'); box.innerHTML = '';
+function renderMap() {
+  const pts = drawAngio($('angio'));
+  const box = $('markers'); box.innerHTML = '';
+  let nextShown = false;
   LEVELS.forEach((lv, i) => {
     const b = Save.best(i), open = i === 0 || !!Save.best(i - 1);
     const el = document.createElement('button');
-    el.className = 'stage' + (open ? '' : ' locked');
+    el.className = 'mk' + (open ? '' : ' locked');
+    if (open && !b && !nextShown) { el.classList.add('next'); nextShown = true; }
     el.disabled = !open;
-    el.innerHTML = `<span class="n">${i + 1}</span><span class="nm"><b></b><i></i></span><span class="st">${b ? `<span class="stars">${starRow(b.stars)}</span><em>${b.t.toFixed(1)} s</em>` : `<em>${open ? 'New' : 'Locked'}</em>`}</span>`;
-    el.querySelector('b').textContent = lv.name; el.querySelector('i').textContent = lv.place;
+    el.style.left = pts[i][0] + 'px'; el.style.top = pts[i][1] + 'px';
+    el.innerHTML = `<span class="dot">${i + 1}</span><span class="lbl"><b></b><i></i></span>`;
+    el.querySelector('b').textContent = lv.name;
+    el.querySelector('i').textContent = b ? `${'★'.repeat(b.stars)}${'☆'.repeat(3 - b.stars)}  ${b.t.toFixed(1)} s` : open ? lv.place : 'Locked';
+    el.setAttribute('aria-label', `Stage ${i + 1}: ${lv.name}`);
     el.addEventListener('click', () => { state.chain = false; Audio.start(); startLevel(i); });
     box.appendChild(el);
   });
+  const done = LEVELS.every((_, i) => Save.best(i));
+  $('play').textContent = done ? 'Run all four again' : Save.best(0) ? 'Run all four' : 'Begin procedure';
 }
 
 function startLevel(i) {
@@ -876,13 +927,11 @@ function startLevel(i) {
 }
 const on = (id, fn) => $(id).addEventListener('click', fn);
 on('play', () => { Audio.start(); state.chain = true; startLevel(0); });
-on('stages-open', () => { renderStages(); show('stages'); });
-on('stages-close', () => show('title'));
 on('card-next', () => openQuiz());
 on('card-retry', () => startLevel(state.level));
 on('quiz-next', () => nextAfterQuiz());
 on('again', () => { state.chain = true; startLevel(0); });
-on('end-menu', () => show('title'));
+on('end-menu', () => { loadLevel(1, true); show('title'); });
 on('share', async () => {
   const url = 'https://rj2020bro.github.io/tiny-surgeon/';
   try { if (navigator.share) { await navigator.share({ text: state.shareText, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -911,8 +960,7 @@ $('set-sound').addEventListener('change', (e) => { Save.set('sound', e.target.ch
 $('set-motion').addEventListener('change', (e) => Save.set('motion', e.target.checked));
 for (const b of document.querySelectorAll('#set-gfx button')) b.addEventListener('click', () => {
   gfxPref = b.dataset.v; Save.set('gfx', gfxPref);
-  setTier(gfxPref === 'auto' ? (isTouch ? 'phone' : 'full') : gfxPref);
-  renderSettings();
+  location.reload();
 });
 on('set-reset', () => { Save.reset(); $('set-reset').textContent = 'Progress cleared'; $('best').textContent = ''; });
 
@@ -945,20 +993,26 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // ---------- tiers / resize / loop ----------
-const COAT = new Map([[wallMat, 1], [rbcMat, 0.3], [valveMat, 0.8], [clotMat, 0.9], [wbcMat, 0.5]]);
-function setTier(t) {
-  tier = t;
+function applyTier() {
   const c = T();
   renderer.shadowMap.enabled = c.shadows; headlight.castShadow = c.shadows;
   if (c.post && !composer) buildComposer();
-  for (const [m, v] of COAT) { m.clearcoat = c.coat ? v : 0; m.needsUpdate = true; }
   document.body.classList.toggle('cssvig', !c.post);
   resize();
-  if (L) { buildVessel(); buildCells(); resetMotes(); }
 }
+// Compile every material up front so nothing stalls the first time a clot, valve or white cell appears.
+function precompile() {
+  const stage = new THREE.Group();
+  for (const m of [wallMat, rbcMat, valveMat, clotMat, wbcMat, fragMat]) { const o = new THREE.Mesh(wbcGeo, m); o.position.copy(camera.position); stage.add(o); }
+  stage.add(new THREE.InstancedMesh(RBC_GEO, rbcMat, 1));
+  scene.add(stage);
+  renderer.compile(scene, camera);
+  scene.remove(stage);
+}
+let resScale = 1;
 function resize() {
   const w = innerWidth, h = innerHeight, c = T();
-  dpr = Math.min(devicePixelRatio || 1, c.dpr);
+  dpr = Math.max(0.6, Math.min(devicePixelRatio || 1, c.dpr) * resScale);
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h, false);
   if (composer) { composer.setPixelRatio(dpr); composer.setSize(w, h); bloom.resolution.set(w * dpr * 0.5, h * dpr * 0.5); }
@@ -968,18 +1022,25 @@ function resize() {
   ecg.width = 120 * k; ecg.height = 34 * k;
   radar.width = radar.height = 92 * k;
 }
-addEventListener('resize', resize);
+addEventListener('resize', () => { resize(); if (titleOn) renderMap(); });
 
+let titleSince = 0;
 let last = performance.now(), acc = 0, frames = 0, fpsAcc = 0, slow = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   let dt = (now - last) / 1000; last = now;
   if (dt > 0.1) dt = 0.1;
   frames++; fpsAcc += dt; // auto quality: two slow windows in a row step the tier down
-  if (fpsAcc > 1.2) {
+  if (fpsAcc > 1.0) {
     const fps = frames / fpsAcc; frames = 0; fpsAcc = 0;
-    if (fps < 48 && gfxPref === 'auto' && state.mode === 'play') { if (++slow >= 2) { slow = 0; if (tier === 'full') setTier('phone'); else if (tier === 'phone') setTier('low'); } } else slow = 0;
+    // dynamic resolution: trade pixels for frame rate, never rebuild or recompile mid-game
+    if (gfxPref === 'auto' && !document.hidden) {
+      if (fps < 52 && resScale > 0.55) { resScale *= 0.85; resize(); slow = 0; }
+      else if (fps > 58.5 && resScale < 1) { if (++slow >= 3) { resScale = Math.min(1, resScale * 1.1); resize(); slow = 0; } }
+      else slow = 0;
+    }
   }
+  if (titleOn) { if (titleSince++ > 40 && titleSince % 30) return; } else titleSince = 0; // the angiogram covers the scene: stop simulating and drawing it
   if (state.mode !== 'paused') {
     acc += dt;
     let n = 0;
@@ -994,12 +1055,14 @@ function loop(now) {
 }
 
 // test hooks
-window.__ts = { state, input, LEVELS, startLevel, finishLevel, openQuiz, frags: () => frags, setTier, renderer, step: (h) => { physics(h); visuals(h); },
+window.__ts = { state, input, LEVELS, startLevel, finishLevel, openQuiz, frags: () => frags, renderer, step: (h) => { physics(h); visuals(h); },
   hide: () => { rbc.visible = false; motes.visible = false; beam.visible = false; } };
 
 Audio.setMuted(!Save.settings.sound);
+applyTier();
 loadLevel(1, true);
-setTier(tier);
+visuals(0.016);
+precompile();
 show('title');
 if (Save.data.bestRun) $('best').textContent = `Best run ${Save.data.bestRun.toFixed(1)} s`;
 requestAnimationFrame(loop);

@@ -13,7 +13,8 @@ Steer a magnetic origami microrobot upstream through the bloodstream and clear t
 
 ## Features
 
-- Stage select with saved stars and best times (stored in the browser only).
+- Title screen is an angiogram of the route from the knee to the brain. Tap any unlocked stage on it, or run all four. Stars and best times are saved in the browser only.
+- Cues: an arrow points to the open lane when the flow pushes you back, and the Fold button pulses when it's time to snap.
 - One science question after each stage, with an explanation either way.
 - Cross-section radar: your position, the wall shape ahead, valve slits, white blood cells and clot pieces, shaded by flow speed.
 - White blood cells roll along the wall in stages 2 to 4 and knock you back.
@@ -30,7 +31,7 @@ Sizes and speeds are scaled for play. Red blood cells are drawn far larger than 
 
 ## Graphics
 
-three.js with physically based materials, a robot-mounted spotlight with soft shadows, wrap-lit subsurface scattering on tissue, clearcoat for wet surfaces, a procedural endothelium normal map (cells stretched along the flow), exponential blood fog with lit plasma motes and a light shaft, restrained bloom and ACES tone mapping. Phones use a lighter path (no post-processing or shadow passes, a CSS vignette instead), physics runs at a fixed 60 Hz separate from drawing, and the HUD updates at 20 Hz. Quality steps down on its own if the frame rate drops. Force a tier with `?gfx=full|phone|low`.
+three.js with physically based materials, a robot-mounted spotlight with soft shadows, wrap-lit subsurface scattering on tissue, clearcoat for wet surfaces, a procedural endothelium normal map (cells stretched along the flow), exponential blood fog with lit plasma motes and a light shaft, restrained bloom and ACES tone mapping. Phones use a lighter path (Phong twins of every material, no post-processing or shadow passes, a CSS vignette instead), all shaders compile during loading so nothing hitches mid-run, physics runs at a fixed 60 Hz separate from drawing, and the HUD updates at 20 Hz. Resolution scales down and back up on its own to hold 60 fps. Force a tier with `?gfx=full|phone|low`.
 
 ## Build
 
