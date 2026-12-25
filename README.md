@@ -13,6 +13,12 @@ Pilot a magnetic origami microrobot through four operations inside the body. Eac
 
 ## Features
 
+- Race your best: every stage replays your fastest run as a wireframe ghost robot, with a live ahead/behind readout.
+- Daily challenge: one stage a day with a twist (strong current, low light, heavy robot, rush, big heart), the same for everyone on that date.
+- Robot finishes (Copper, Pearl, Carbon, Gold, Prism) unlock with stars.
+- Game feel: callouts, hit-stop and a flash on every sample, hit and catch; a perfect snap gives a speed bonus; a quiet four-chord pad per stage.
+- First run shows a thumb hint until you steer.
+
 - Title screen is an angiogram-style X-ray with the four sites marked. Tap any unlocked stage on it, or run all four. Stars and best times are saved in the browser only.
 - Cues: an arrow points to the open lane when the flow pushes you back, and the action button pulses when the moment is right (in reach of a polyp, lined up on a tumor between beats, or ready to snap).
 - No quizzes: each stage ends on your time, stars, par and snap count, then straight into the next one. Missed polyps and tumors, escaped clot pieces and leftover biofilm cost stars.

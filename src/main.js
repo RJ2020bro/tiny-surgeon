@@ -9,7 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LEVELS } from './levels.js';
 import { makeCellNormalMap, makeTissueMaps } from './textures.js';
-import { makeKresling } from './robot.js';
+import { makeKresling, FINISHES } from './robot.js';
 import { Audio } from './audio.js';
 import { Save } from './save.js';
 import { drawAngio } from './angio.js';
@@ -390,9 +390,13 @@ envScene.add(new THREE.Mesh(new THREE.SphereGeometry(5, 32, 16), new THREE.Shade
 const envTex = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture;
 
 const robot = makeKresling(envTex);
+robot.setFinish(Save.data.finish);
+// the ghost: your best run on this stage, drawn as a wireframe robot to race
+const ghost = makeKresling(envTex, { ghost: true });
+ghost.group.visible = false;
 robot.group.add(beam);
 beam.position.z = 0.17;
-world.add(robot.group);
+world.add(robot.group, ghost.group);
 
 // ---------- valves ----------
 const valveMat = tissue(pbr({
@@ -541,6 +545,19 @@ function updateSparks(dt) {
   sparkGeo.attributes.position.needsUpdate = true;
 }
 
+// ---------- daily challenge: one stage a day with a twist, same for everyone on that date ----------
+const MODS = [
+  { id: 'current', name: 'Strong current', flow: 1.3 },
+  { id: 'dark', name: 'Low light', fog: 1.8 },
+  { id: 'heavy', name: 'Heavy robot', thrust: 0.85 },
+  { id: 'rush', name: 'Rush', par: 0.8, thrust: 1.12 },
+  { id: 'surge', name: 'Big heart', flow: 1.15, thrust: 1.05 },
+];
+const MOD = { flow: 1, fog: 1, thrust: 1, par: 1 };
+function todayKey() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+function dailyPick(key) { let h = 2166136261; for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return { lv: h % 4, mod: MODS[(h >>> 3) % MODS.length] }; }
+function setMod(m) { Object.assign(MOD, { flow: 1, fog: 1, thrust: 1, par: 1 }, m || {}); }
+
 // ---------- flow ----------
 function pulseAt(t) {
   if (!L) return 0.6;
@@ -553,8 +570,8 @@ function pulseAt(t) {
 function flowAt(s, rr) {
   // Poiseuille: u = Umax (1 - r²/R²); continuity in narrowings: Umax ∝ (R0/R)²
   const k = L.R / baseR(s);
-  if (L.pulse === 'peri') return L.umax * (0.12 + 1.1 * Math.exp(-Math.pow((s - state.waveS - 0.6) / 1.8, 2))) * (1 - rr * rr);
-  return L.umax * k * k * state.pulse * (state.restored ? 2.2 : 1) * (1 - rr * rr);
+  if (L.pulse === 'peri') return MOD.flow * L.umax * (0.12 + 1.1 * Math.exp(-Math.pow((s - state.waveS - 0.6) / 1.8, 2))) * (1 - rr * rr);
+  return MOD.flow * L.umax * k * k * state.pulse * (state.restored ? 2.2 : 1) * (1 - rr * rr);
 }
 
 // ---------- state ----------
@@ -571,9 +588,9 @@ function loadLevel(i, attract = false) {
   path = samplePath(L);
   Object.assign(state, { level: i, s: attract ? 6 : 1.5, x: attract ? 0.12 : 0, y: attract ? -0.15 : 0, vx: 0, vy: 0, vs: 0, time: 0, fold: 0, folding: false, snapV: 0,
     hp: 100, caught: 0, missed: 0, restored: false, hurt: 0, blocked: 0, done: false, nextFrag: 2, phase: 'swim', shake: 0, kick: 0, hits: 0, snaps: 0,
-    waveS: 16, done_n: 0, missedT: 0, ammo: L.ammo || 0, cool: 0, wasDown: false, bubT: 0, grabbing: false });
+    rec: [], streak: 0, cleanMs: 0, hitstop: 0, ghostG: attract ? null : (state.daily ? null : Save.ghost(i)), waveS: 16, done_n: 0, missedT: 0, ammo: L.ammo || 0, cool: 0, wasDown: false, bubT: 0, grabbing: false });
   for (const q of L.plaques) { if (q.h0 === undefined) q.h0 = q.h; q.h = q.h0; q.done = false; q.missed = false; }
-  scene.fog.density = L.fog;
+  scene.fog.density = L.fog * MOD.fog;
   const lk = L.look;
   scene.fog.color.setHex(lk.fog); scene.background.setHex(lk.bg); hemi.color.setHex(lk.sky); hemi.groundColor.setHex(lk.ground); fill.color.setHex(lk.fill);
   uniformsShared.uWaveA.value = 0; uniformsShared.uWaveS.value = -99;
@@ -596,7 +613,10 @@ function physics(h) {
   state.t += h;
   state.pulse = pulseAt(state.t);
   const playing = state.mode === 'play';
-  if (playing) state.time += h;
+  if (playing) {
+    state.time += h;
+    if (state.rec.length < state.time * 30 - 2) state.rec.push(Math.round(state.s * 100), Math.round(state.x * 1000), Math.round(state.y * 1000));
+  }
 
   // steering: joystick in screen space -> vessel cross-section
   let jx = input.x, jy = input.y;
@@ -620,7 +640,9 @@ function physics(h) {
   else if (state.folding) {
     state.folding = false;
     if (state.fold > 0.25) {
+      const perfect = $('fold').classList.contains('cue') && state.fold > 0.5;
       state.snapV = 15 * state.fold; state.kick = state.fold; Audio.snap(state.fold); if (state.fold > 0.5) state.snaps++;
+      if (perfect) { pop('PERFECT SNAP', 'good'); state.snapV *= 1.15; }
       if (state.phase === 'drill' && state.hp > 0) { state.hp -= 9 * state.fold; spawnFrag(true); state.shake = 0.5; }
     }
     state.fold = 0;
@@ -635,7 +657,7 @@ function physics(h) {
 
   // axial motion: thrust minus local flow
   const R = baseR(state.s);
-  let vs = L.thrust * (state.folding || state.grabbing ? (L.op === 'scrub' ? 0.6 : 0.45) : 1) + state.snapV - flowAt(state.s, Math.min(Math.hypot(state.x, state.y) / R, 1));
+  let vs = MOD.thrust * L.thrust * (state.folding || state.grabbing ? (L.op === 'scrub' ? 0.6 : 0.45) : 1) + state.snapV - flowAt(state.s, Math.min(Math.hypot(state.x, state.y) / R, 1));
   if (state.latch) vs = Math.min(vs, 0.1);
   if (state.mode === 'title') vs = 0.55;
   else if (!playing) vs = 0;
@@ -681,11 +703,47 @@ function physics(h) {
     if (!L.clot && state.s >= path.len - 2.5) finishLevel();
     if (L.clot && state.hp <= 0 && !state.restored) {
       state.restored = true; state.hp = 0; Audio.win(); state.shake = 0.4;
-      hint('Flow restored.', 2.5);
+      hint('Flow restored.', 2.5); pop('FLOW RESTORED', 'big'); stop(0.25); flash();
       setTimeout(() => finishLevel(), 2600);
     }
   }
   if (playing && L.hints) for (const hh of L.hints) if (!hh.shown && state.s >= hh.s) { hh.shown = true; hint(hh.text, hh.dur || 4); }
+}
+
+// ---------- feel: callouts, hit-stop, flash ----------
+let popTimer = 0;
+function pop(text, kind = 'good') {
+  const el = $('pop'); el.textContent = text; el.className = ''; void el.offsetWidth; el.className = 'show ' + kind;
+  clearTimeout(popTimer); popTimer = setTimeout(() => { el.className = ''; }, kind === 'big' ? 1600 : 900);
+}
+const stop = (t) => { if (Save.settings.motion) state.hitstop = Math.max(state.hitstop, t); };
+function flash() { const el = $('flash'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); }
+const _gq = new THREE.Quaternion(), _gf = mkFrame();
+function updateGhost() {
+  const g = state.ghostG;
+  const on = !!g && state.mode === 'play' && Save.settings.ghost !== false;
+  ghost.group.visible = on; if (!on) return;
+  const d = g.d, n = d.length / 3, u = Math.min(state.time * 10, n - 1.001);
+  if (u < 0 || n < 2) { ghost.group.visible = false; return; }
+  const i = Math.floor(u), k = u - i, a = i * 3, b = a + 3;
+  const gs = (d[a] + (d[b] - d[a]) * k) / 100, gx = (d[a + 1] + (d[b + 1] - d[a + 1]) * k) / 1000, gy = (d[a + 2] + (d[b + 2] - d[a + 2]) * k) / 1000;
+  frameAt(gs, _gf);
+  ghost.group.position.copy(_gf.p).addScaledVector(_gf.n, gx).addScaledVector(_gf.b, gy);
+  _rm.lookAt(ORIGIN, _neg.copy(_gf.t).negate(), _gf.b); _gq.setFromRotationMatrix(_rm); ghost.group.quaternion.copy(_gq);
+  ghost.setFold(0, state.t * 6, 0);
+  ghost.group.visible = ghost.group.position.distanceTo(camera.position) > 0.35;
+  const lead = state.s - gs;
+  $('ghosttag').textContent = `Best ${g.t.toFixed(1)} s · ${lead >= 0 ? 'ahead' : 'behind'}`;
+  $('ghosttag').classList.toggle('behind', lead < 0);
+}
+// first run: show a thumb sliding left and right until the player has steered for a moment
+let tutT = 0;
+function tutorial(dt) {
+  const el = $('tut');
+  if (Save.data.tut || state.mode !== 'play' || state.level !== 0) { el.classList.remove('show'); return; }
+  el.classList.toggle('show', state.time > 0.6);
+  if (Math.hypot(input.x, input.y) > 0.35) tutT += dt;
+  if (tutT > 0.5) { Save.setTop('tut', true); el.classList.remove('show'); }
 }
 
 // ---------- operations ----------
@@ -706,7 +764,8 @@ function operate(h, down, pressed) {
       const [tx, ty] = tipLocal(q), d = Math.hypot(state.x - tx, state.y - ty, (state.s - q.s) * 0.9);
       if (down && d < 0.5) {
         state.latch = true; state.vx += (tx - state.x) * h * 6; state.vy += (ty - state.y) * h * 6;
-        if (state.fold >= 1) { q.done = true; q.h = q.h0 * 0.4; state.done_n++; state.fold = 0; Audio.catch(); Audio.snap(0.6); burst(robot.group.position, 16, 0.7); buildVessel(); hint(targetsLeft() ? 'Sample taken.' : 'All three samples taken. Head out.', 2.2); }
+        if (state.fold >= 1) { q.done = true; q.h = q.h0 * 0.4; state.done_n++; state.fold = 0; Audio.catch(); Audio.snap(0.6); burst(robot.group.position, 16, 0.7); buildVessel();
+          const n = L.plaques.filter((x) => x.t).length; pop(`SAMPLE ${state.done_n}/${n}`, 'good'); stop(0.12); flash(); if (!targetsLeft()) hint('All samples in. Head out.', 2.2); }
       }
     }
   } else if (L.op === 'deliver') {
@@ -723,7 +782,7 @@ function operate(h, down, pressed) {
   }
   // pass a target without treating it and it counts against you
   for (const q of L.plaques) if (q.t && !q.done && !q.missed && state.s > q.s + 1.4) {
-    q.missed = true; state.missedT++; Audio.miss(); hint(L.op === 'biopsy' ? 'Missed a polyp.' : 'A tumor went untreated.', 2.4);
+    q.missed = true; state.missedT++; state.streak = 0; Audio.miss(); pop('MISSED', 'bad');
   }
 }
 function scrubAt(rate, spinning) {
@@ -740,7 +799,10 @@ function scrubAt(rate, spinning) {
     if (j === 0) bio[i * (radial + 1) + radial] = bio[v]; // seam twin
   }
   if (removed > 0) {
-    bioLeft -= removed; bioDirty[0] = Math.min(bioDirty[0], i0); bioDirty[1] = Math.max(bioDirty[1], i1);
+    const before = Math.floor(cleanFrac() * 4);
+    bioLeft -= removed;
+    const after = Math.floor(cleanFrac() * 4);
+    if (after > before && after > 0) { pop(after === 4 ? 'SPOTLESS' : `${after * 25}% CLEAN`, after === 4 ? 'big' : 'good'); Audio.catch(); } bioDirty[0] = Math.min(bioDirty[0], i0); bioDirty[1] = Math.max(bioDirty[1], i1);
     state.bubT -= 1 / 60;
     if (state.bubT <= 0) { state.bubT = spinning ? 0.06 : 0.14; _v.copy(robot.group.position); burst(_v, 3, 0.45); Audio.fizz && Audio.fizz(); }
   }
@@ -770,7 +832,9 @@ function physicsPellets(h) {
       if (Math.abs(p.s - q.s) < q.w * 0.9 && da < 0.85 && (rp > wallR(p.s, th) - 0.08 || (rr > 0.3 && Math.abs(p.s - q.s) < 0.35))) { hit = q; break; }
     }
     const gone = p.age > 3 || p.s < state.s - 1.5 || (!hit && rp > wallR(p.s, th) - 0.03);
-    if (hit) { hit.done = true; state.done_n++; Audio.catch(); burst(p.spr.position, 18, 0.9); buildVessel(); hint(targetsLeft() ? 'Direct hit.' : 'All four tumors dosed.', 2); }
+    if (hit) { hit.done = true; state.done_n++; state.streak++; Audio.catch(); burst(p.spr.position, 18, 0.9); buildVessel(); stop(0.1); flash();
+      pop(state.streak > 1 ? `DIRECT HIT ×${state.streak}` : 'DIRECT HIT', 'good'); if (!targetsLeft()) hint('All tumors dosed.', 2); }
+    else if (gone) state.streak = 0;
     if (hit || gone) { if (!hit) burst(p.spr.position, 4, 0.3); p.spr.visible = false; pelletPool.push(p.spr); pellets.splice(i, 1); }
   }
 }
@@ -805,11 +869,11 @@ function physicsFrags(h, playing) {
     const dx = state.x - f.x, dy = state.y - f.y, dl = Math.hypot(dx, dy), ds = f.s - state.s;
     if (dl < 0.5 && ds > -1.6 && ds < 0.6) { f.x += dx * h * 7; f.y += dy * h * 7; f.s += (state.s - f.s) * h * 4; } // aspiration port
     if (dl < 0.17 && Math.abs(ds) < 0.45) {
-      state.caught++; Audio.catch(); burst(f.mesh.position, 12, 0.8);
+      state.caught++; Audio.catch(); burst(f.mesh.position, 12, 0.8); pop('CAUGHT', 'small');
       world.remove(f.mesh); frags.splice(i, 1); continue;
     }
     if (f.s < state.s - 2.2) {
-      state.missed++; state.hurt = 1; Audio.miss(); hint('A piece got past. Escaped pieces can block smaller vessels.', 3);
+      state.missed++; state.hurt = 1; Audio.miss(); pop('ESCAPED', 'bad');
       world.remove(f.mesh); frags.splice(i, 1);
     }
   }
@@ -894,6 +958,7 @@ function visuals(dt) {
   for (const p of pellets) { frameAt(p.s, _bf); p.spr.position.copy(_bf.p).addScaledVector(_bf.n, p.x).addScaledVector(_bf.b, p.y); }
   if (bio) refreshBioColours();
   if (L.pulse === 'peri') { uniformsShared.uWaveS.value = state.waveS; uniformsShared.uWaveA.value = WAVE_SQ * L.R * 0.9; }
+  updateGhost();
   updateSparks(dt);
   const hq = Math.round(state.hurt * 20) / 20;
   if (hq !== lastHurt) { lastHurt = hq; vig.style.opacity = String(hq); }
@@ -1014,7 +1079,7 @@ function hint(text, dur = 4) {
 }
 
 // ---------- screens ----------
-const SCREENS = ['title', 'card', 'end', 'science', 'settings', 'paused'];
+const SCREENS = ['title', 'card', 'end', 'science', 'settings', 'paused', 'garage'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   titleOn = id === 'title';
@@ -1022,7 +1087,7 @@ function show(id) {
   $('hud').classList.toggle('show', id === 'hud');
 }
 function starsFor(i, t, missed) {
-  const lv = LEVELS[i], par = lv.par;
+  const lv = LEVELS[i], par = lv.par * MOD.par;
   let st = t <= par ? 3 : t <= par * 1.5 ? 2 : 1;
   if (lv.op === 'clot') st -= Math.floor(missed / 2);
   else if (lv.op === 'scrub') st = Math.min(st, missed >= 0.9 ? 3 : missed >= 0.7 ? 2 : 1);
@@ -1039,23 +1104,32 @@ function finishLevel() {
   const t = state.time, stars = starsFor(state.level, t, scoreArg());
   state.run[state.level] = { t, stars };
   const prev = Save.best(state.level);
-  Save.record(state.level, t, stars);
-  $('card-kicker').textContent = `Stage ${state.level + 1} of ${LEVELS.length}`;
+  const starsBefore = Save.stars();
+  let dailyBest = false;
+  if (state.daily) dailyBest = Save.daily(state.daily.key, t);
+  else {
+    Save.record(state.level, t, stars);
+    if (!prev || t < prev.t) Save.ghost(state.level, { t, d: state.rec });
+  }
+  const unlocked = FINISHES.filter((f) => f.need > starsBefore && f.need <= Save.stars());
+  $('card-kicker').textContent = state.daily ? `Daily · ${state.daily.mod.name}` : `Stage ${state.level + 1} of ${LEVELS.length}`;
   const nT = L.plaques.filter((q) => q.t).length;
   $('card-title').textContent = { biopsy: state.done_n === nT ? 'Samples in' : 'Biopsy done', deliver: state.done_n === nT ? 'Tumors dosed' : 'Delivery done', scrub: cleanFrac() >= 0.9 ? 'Canal cleaned' : 'Root canal done', clot: 'Clot cleared' }[L.op];
   $('card-time').textContent = `${t.toFixed(1)} s`;
-  $('card-best').textContent = prev && prev.t < t ? `Best ${prev.t.toFixed(1)} s` : 'New best';
+  $('card-best').textContent = state.daily ? (dailyBest ? 'Best today' : `Best today ${Save.daily(state.daily.key).toFixed(1)} s`) : prev && prev.t < t ? `Best ${prev.t.toFixed(1)} s` : prev ? `New best, ${(prev.t - t).toFixed(1)} s faster` : 'New best';
+  $('card-unlock').textContent = unlocked.length ? `New robot finish: ${unlocked.map((f) => f.name).join(', ')}` : '';
+  if (unlocked.length) setTimeout(() => Audio.win(), 400);
   $('card-stars').innerHTML = starRow(stars);
   $('card-extra').textContent = { clot: `${state.caught} pieces caught, ${state.missed} escaped`, biopsy: `${state.done_n} of ${nT} samples`, deliver: `${state.done_n} of ${nT} tumors · ${state.ammo} capsules left`, scrub: `${Math.round(cleanFrac() * 100)}% of the biofilm cleared` }[L.op];
-  const d = L.par - t;
-  $('card-fact').textContent = d >= 0 ? `${d.toFixed(1)} s under par.` : `${(-d).toFixed(1)} s over par. Three stars at ${L.par} s.`;
+  const par = L.par * MOD.par, d = par - t;
+  $('card-fact').textContent = d >= 0 ? `${d.toFixed(1)} s under par.` : `${(-d).toFixed(1)} s over par. Three stars at ${par.toFixed(0)} s.`;
   if (L.op === 'clot' && state.snaps) $('card-extra').textContent += ` · ${state.snaps} snap${state.snaps > 1 ? 's' : ''}`;
-  $('card-next').textContent = state.chain && state.level < LEVELS.length - 1 ? 'Next stage' : state.chain ? 'See results' : 'Back to map';
+  $('card-next').textContent = state.daily ? 'Back to map' : state.chain && state.level < LEVELS.length - 1 ? 'Next stage' : state.chain ? 'See results' : 'Back to map';
   show('card');
   Audio.cardOpen();
 }
 function nextStage() {
-  if (!state.chain) { loadLevel(1, true); state.mode = 'title'; show('title'); return; }
+  if (state.daily || !state.chain) { loadLevel(1, true); state.mode = 'title'; show('title'); Audio.music(-1); return; }
   if (state.level < LEVELS.length - 1) return startLevel(state.level + 1);
   const tot = state.run.reduce((a, r) => a + (r ? r.t : 0), 0);
   const st = state.run.reduce((a, r) => a + (r ? r.stars : 0), 0);
@@ -1088,7 +1162,7 @@ function renderMap() {
     el.querySelector('b').textContent = lv.name;
     el.querySelector('i').textContent = b ? `${'★'.repeat(b.stars)}${'☆'.repeat(3 - b.stars)}  ${b.t.toFixed(1)} s` : open ? lv.place : 'Locked';
     el.setAttribute('aria-label', `Stage ${i + 1}: ${lv.name}`);
-    el.addEventListener('click', () => { state.chain = false; Audio.start(); startLevel(i); });
+    el.addEventListener('click', () => { state.chain = false; Audio.start(); startLevel(i, null); });
     box.appendChild(el);
   });
   // labels sit right of their dot; when two dots are close vertically, flip the upper label to the left
@@ -1101,23 +1175,45 @@ function renderMap() {
   for (const el of els) { const r = el.querySelector('.lbl').getBoundingClientRect(); if (r.right > innerWidth - 6) el.classList.add('left'); }
   const done = LEVELS.every((_, i) => Save.best(i));
   $('play').textContent = done ? 'All four again' : Save.best(0) ? 'All four in a row' : 'Begin';
+  const dk = todayKey(), db = Save.daily(dk), dp = dailyPick(dk);
+  $('daily').innerHTML = `<b>Daily</b><span></span>`; $('daily').querySelector('span').textContent = db ? `${LEVELS[dp.lv].name} · ${db.toFixed(1)} s` : `${LEVELS[dp.lv].name} · ${dp.mod.name}`;
+  $('garage-open').classList.toggle('dot', FINISHES.some((f) => f.need <= Save.stars() && f.need > 0) && !Save.data.seenGarage);
 }
 
-function startLevel(i) {
-  if (state.chain && i === 0) state.run = [];
+function startLevel(i, daily) {
+  if (daily !== undefined) state.daily = daily;
+  setMod(state.daily ? state.daily.mod : null);
+  if (state.chain && i === 0 && !state.daily) state.run = [];
   loadLevel(i);
   state.mode = 'play';
   show('hud');
-  $('intro-name').textContent = L.name; $('intro-place').textContent = L.place;
+  $('intro-name').textContent = L.name; $('intro-place').textContent = state.daily ? `Daily · ${state.daily.mod.name}` : L.place;
+  $('ghosttag').classList.toggle('show', !!state.ghostG && Save.settings.ghost !== false);
+  Audio.music(state.level);
   $('intro').classList.add('show');
   setTimeout(() => $('intro').classList.remove('show'), 2000);
 }
 const on = (id, fn) => $(id).addEventListener('click', fn);
-on('play', () => { Audio.start(); state.chain = true; startLevel(0); });
+on('play', () => { Audio.start(); state.chain = true; startLevel(0, null); });
+on('daily', () => { Audio.start(); const k = todayKey(), pk = dailyPick(k); state.chain = false; startLevel(pk.lv, { key: k, mod: pk.mod }); });
+on('garage-open', () => { Save.setTop('seenGarage', true); renderGarage(); show('garage'); });
+on('garage-close', () => show('title'));
+function renderGarage() {
+  const have = Save.stars(), box = $('swatches'); box.innerHTML = '';
+  $('garage-stars').textContent = `${have} of 12 stars`;
+  for (const f of FINISHES) {
+    const b = document.createElement('button'), open = have >= f.need;
+    b.className = 'sw' + (Save.data.finish === f.id ? ' on' : '') + (open ? '' : ' locked'); b.disabled = !open;
+    b.innerHTML = `<i style="--c:#${f.color.toString(16).padStart(6, '0')};--k:#${f.coil.toString(16).padStart(6, '0')}"></i><b></b><span></span>`;
+    b.querySelector('b').textContent = f.name; b.querySelector('span').textContent = open ? (Save.data.finish === f.id ? 'Fitted' : 'Fit') : `★ ${f.need}`;
+    b.addEventListener('click', () => { Save.setTop('finish', f.id); robot.setFinish(f.id); Audio.snap(0.5); renderGarage(); });
+    box.appendChild(b);
+  }
+}
 on('card-next', () => nextStage());
 on('card-retry', () => startLevel(state.level));
 on('again', () => { state.chain = true; startLevel(0); });
-on('end-menu', () => { loadLevel(1, true); show('title'); });
+on('end-menu', () => { loadLevel(1, true); show('title'); Audio.music(-1); });
 on('share', async () => {
   const url = 'https://rj2020bro.github.io/tiny-surgeon/';
   try { if (navigator.share) { await navigator.share({ text: state.shareText, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1130,7 +1226,7 @@ on('settings-open', () => { renderSettings(); show('settings'); });
 on('settings-close', () => show('title'));
 on('pause', () => togglePause());
 on('resume', () => togglePause());
-on('quit', () => { loadLevel(1, true); state.mode = 'title'; show('title'); });
+on('quit', () => { loadLevel(1, true); state.mode = 'title'; show('title'); Audio.music(-1); });
 function togglePause() {
   if (state.mode === 'play') { state.mode = 'paused'; show('paused'); }
   else if (state.mode === 'paused') { state.mode = 'play'; show('hud'); last = performance.now(); }
@@ -1139,11 +1235,12 @@ function togglePause() {
 // settings
 function renderSettings() {
   const s = Save.settings;
-  $('set-sound').checked = s.sound; $('set-motion').checked = s.motion;
+  $('set-sound').checked = s.sound; $('set-motion').checked = s.motion; $('set-ghost').checked = s.ghost !== false;
   for (const b of document.querySelectorAll('#set-gfx button')) b.classList.toggle('on', b.dataset.v === gfxPref);
 }
 $('set-sound').addEventListener('change', (e) => { Save.set('sound', e.target.checked); Audio.setMuted(!e.target.checked); });
 $('set-motion').addEventListener('change', (e) => Save.set('motion', e.target.checked));
+$('set-ghost').addEventListener('change', (e) => Save.set('ghost', e.target.checked));
 for (const b of document.querySelectorAll('#set-gfx button')) b.addEventListener('click', () => {
   gfxPref = b.dataset.v; Save.set('gfx', gfxPref);
   location.reload();
@@ -1190,7 +1287,7 @@ function applyTier() {
 function precompile() {
   const stage = new THREE.Group();
   for (const m of [wallMat, rbcMat, valveMat, clotMat, wbcMat, fragMat]) { const o = new THREE.Mesh(wbcGeo, m); o.position.copy(camera.position); stage.add(o); }
-  stage.add(new THREE.InstancedMesh(RBC_GEO, rbcMat, 1), new THREE.Sprite(pelletMat), new THREE.Sprite(beaconMat));
+  stage.add(ghost.group.clone(),new THREE.InstancedMesh(RBC_GEO, rbcMat, 1), new THREE.Sprite(pelletMat), new THREE.Sprite(beaconMat));
   scene.add(stage);
   renderer.compile(scene, camera);
   scene.remove(stage);
@@ -1231,10 +1328,11 @@ function loop(now) {
   if (state.mode !== 'paused') {
     acc += dt;
     let n = 0;
+    if (state.hitstop > 0) { state.hitstop -= dt; acc = 0; }
     while (acc >= PHYS_DT && n < 6) { physics(PHYS_DT); acc -= PHYS_DT; n++; }
     if (n === 6) acc = 0;
     visuals(dt);
-    if (state.mode === 'play') updateHUD(dt);
+    if (state.mode === 'play') { updateHUD(dt); tutorial(dt); }
     Audio.update(state, L);
   }
   if (T().post && composer) { finish.uniforms.uTime.value = now / 1000; composer.render(); }
@@ -1242,7 +1340,7 @@ function loop(now) {
 }
 
 // test hooks
-window.__ts = { state, input, LEVELS, cleanFrac: () => cleanFrac(), startLevel, finishLevel, nextStage, frags: () => frags, renderer, step: (h) => { physics(h); visuals(h); },
+window.__ts = { pop: (a, b) => pop(a, b), state, input, LEVELS, cleanFrac: () => cleanFrac(), startLevel, finishLevel, nextStage, frags: () => frags, renderer, step: (h) => { physics(h); visuals(h); },
   hide: () => { rbc.visible = false; motes.visible = false; beam.visible = false; } };
 
 // Boot: build every tissue texture and compile every shader behind the loading screen, so no stage stalls later.

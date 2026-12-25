@@ -2,7 +2,15 @@ import * as THREE from 'three';
 
 // Kresling origami tube: hexagonal rings, each twisted against the last, joined by triangles.
 // Folding shortens and twists it (the bistable snap is what the Fold button uses).
-export function makeKresling(envMap) {
+// Shell finishes, unlocked with stars. Colour, metal and thin-film sheen only, so none of them needs a new shader.
+export const FINISHES = [
+  { id: 'copper', name: 'Copper', need: 0, color: 0x6a5a50, metal: 0.8, rough: 0.3, irid: 0.7, coil: 0xb87333 },
+  { id: 'pearl', name: 'Pearl', need: 4, color: 0xd8d2c8, metal: 0.15, rough: 0.25, irid: 1.0, coil: 0xc9c2b4 },
+  { id: 'carbon', name: 'Carbon', need: 7, color: 0x24262a, metal: 0.55, rough: 0.38, irid: 0.25, coil: 0x5ad1ff },
+  { id: 'gold', name: 'Gold', need: 10, color: 0xc89a3c, metal: 1.0, rough: 0.22, irid: 0.2, coil: 0xf2d27a },
+  { id: 'prism', name: 'Prism', need: 12, color: 0x9aa4b4, metal: 0.9, rough: 0.12, irid: 1.0, coil: 0xff6ad5 },
+];
+export function makeKresling(envMap, opts = {}) {
   const n = 6, stories = 4, R = 0.094;
   const group = new THREE.Group();
   const body = new THREE.Group();
@@ -23,6 +31,8 @@ export function makeKresling(envMap) {
   }));
   shell.castShadow = false;
   body.add(shell);
+  const ghostMat = opts.ghost ? new THREE.MeshBasicMaterial({ color: 0x9fe8ff, wireframe: true, transparent: true, opacity: 0.32, depthWrite: false }) : null;
+  if (ghostMat) shell.material = ghostMat;
 
   // silk-fibroin core seen through the open ends
   const core = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.55, R * 0.55, 0.28, 20, 1, false),
@@ -73,6 +83,12 @@ export function makeKresling(envMap) {
     rear.rotation.z = spin;
     lens.material.color.setRGB(4.0 + snap * 0.2, 3.6 + snap * 0.18, 3.1 + snap * 0.15);
   }
+  function setFinish(id) {
+    const f = FINISHES.find((x) => x.id === id) || FINISHES[0], m = shell.material;
+    if (ghostMat) return;
+    m.color.setHex(f.color); m.metalness = f.metal; m.roughness = f.rough; m.iridescence = f.irid; coil.material.color.setHex(f.coil);
+  }
+  if (ghostMat) { for (const o of [core, lens, ring, rear, coil]) o.visible = false; }
   setFold(0, 0, 0);
-  return { group, setFold };
+  return { group, setFold, setFinish };
 }
