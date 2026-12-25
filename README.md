@@ -36,6 +36,12 @@ Made up for the game: Stream, spare robots, payload rings, and every speed and s
 
 Other real microrobot work mentioned in the Science screen: Ahmed et al., *Nature Machine Intelligence* (2021); MRI-steered drug microrobots in liver arteries, *Science Robotics* (2024).
 
+## Look and sound
+
+The look comes from the cath lab: grey X-ray film, near-black glass, one amber signal colour. Inspiration from real games, not copied: Mini Metro (one clear list, one accent colour, nothing extra on screen), Dead Space (status shown on the robots and the world instead of in big panels), and Thumper and Rez (the music is locked to the game's rhythm). Headings use Big Shoulders Display, body text Atkinson Hyperlegible (made by the Braille Institute for readability), numbers Spline Sans Mono. All fonts are bundled, so nothing loads from Google.
+
+Music is a step sequencer, not a pad: a plucked string (Karplus-Strong physical model), a sub bass and soft ticks, with the tempo locked to each stage's heartbeat, all heard through a low-pass as if through tissue. Each stage has its own riff and key.
+
 ## Performance
 
 three.js r170. Phones get a light path: Phong materials, no post-processing or shadows, low-poly blood cells, all robots in one instanced draw call, render scale 1.25x, shaders compiled during loading, physics at a fixed 60 Hz separate from drawing. Resolution only steps down if the frame rate really drops (it ignores the 30 fps cap of iPhone Low Power Mode). Settings > Show frame rate shows the real number.

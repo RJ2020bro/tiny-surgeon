@@ -11,5 +11,10 @@
     "esbuild": "^0.28.2",
     "three": "^0.170.0"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@fontsource/atkinson-hyperlegible": "^6.0.0",
+    "@fontsource/big-shoulders-display": "^6.0.0",
+    "@fontsource/spline-sans-mono": "^6.0.0"
+  }
 }

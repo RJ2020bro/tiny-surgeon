@@ -815,6 +815,7 @@ function loop(now) {
     const capped = Math.abs(fpsNow - 30) < 2 || Math.abs(fpsNow - 60) < 2;
     if (gfxPref === 'auto' && state.mode === 'play' && !document.hidden && !capped && fpsNow < 50 && resScale > 0.7) { if (++slowWin >= 2) { resScale *= 0.85; resize(); slowWin = 0; } } else slowWin = 0;
   }
+  Audio.update(state, S);
   if (titleOn) { if (titleSince++ > 40 && titleSince % 30) return; } else titleSince = 0;
   if (state.mode !== 'paused') {
     acc += dt; let n = 0;
@@ -822,7 +823,6 @@ function loop(now) {
     if (n === 6) acc = 0;
     visuals(dt);
     if (state.mode === 'play') updateHUD(dt);
-    Audio.update(state, S);
   }
   renderer.render(scene, camera);
 }

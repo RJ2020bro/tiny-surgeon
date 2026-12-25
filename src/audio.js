@@ -14,38 +14,81 @@ function thump(peak) {
   setTimeout(() => tone(52, 'sine', peak * 0.55, 0.008, 0.18, 32), 150);
 }
 
-// Music: a slow four-chord pad per stage (minor keys, i-VI-III-VII), quiet under the flow sound.
-const ROOTS = [146.83, 110.0, 174.61, 130.81]; // D, A, F, C
-const PROG = [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]];
-let pad = null, padStage = -2, padChord = -1, padT = 0;
-function ensurePad() {
-  if (pad || !ctx) return;
+// Music: a small step sequencer, not a pad. Tempo locks to each stage's heartbeat, so the beat you hear
+// is the pulse that pushes the swarm. Instruments: Karplus-Strong plucked string (a real physical-model
+// string, rendered once into buffers), a round sub bass, and soft filtered-noise ticks. Everything goes
+// through one low-pass, as if heard through tissue.
+const A4 = 440, hz = (m) => A4 * Math.pow(2, (m - 69) / 12);
+// each stage: tempo source (beat seconds), scale (semitones), root midi, 2-bar riff (16th steps; -1 rest, n = scale step), bass roots per 2 bars
+const SONGS = [
+  { beat: 0.86, root: 50, scale: [0, 3, 5, 7, 10], riff: [0,-1,-1,2, -1,-1,4,-1, 3,-1,-1,-1, 2,-1,1,-1,  0,-1,-1,2, -1,-1,4,-1, 5,-1,4,-1, 3,-1,-1,-1], bass: [0, -4, -2, -5], tick: 0 },  // title
+  { beat: 1.0, root: 50, scale: [0, 2, 3, 7, 8], riff: [0,-1,2,-1, 3,-1,-1,2, -1,-1,0,-1, 4,-1,3,-1,  0,-1,2,-1, 3,-1,-1,5, -1,4,-1,3, 2,-1,-1,-1], bass: [0, 0, -4, -2], tick: 1 },
+  { beat: 1.1, root: 45, scale: [0, 3, 5, 7, 10], riff: [0,-1,-1,-1, 2,-1,-1,-1, 3,-1,-1,4, -1,-1,-1,-1, 0,-1,-1,-1, 2,-1,-1,-1, 5,-1,4,-1, 3,-1,-1,-1], bass: [0, -2, -4, -5], tick: 0 },
+  { beat: 1.05, root: 53, scale: [0, 1, 5, 7, 8], riff: [0,-1,0,-1, 3,-1,-1,-1, 2,-1,1,-1, 0,-1,-1,-1, 0,-1,0,-1, 3,-1,-1,4, -1,3,-1,2, 1,-1,-1,-1], bass: [0, 1, -4, 0], tick: 1 },
+  { beat: 0.95, root: 48, scale: [0, 3, 5, 6, 7, 10], riff: [0,-1,3,-1, 0,-1,4,-1, 0,-1,5,4, -1,3,-1,-1, 0,-1,3,-1, 0,-1,4,-1, 6,-1,5,-1, 4,3,-1,-1], bass: [0, 0, 3, -2], tick: 2 },
+  { beat: 0.9, root: 46, scale: [0, 2, 3, 7, 8, 10], riff: [0,-1,-1,3, -1,-1,4,-1, -1,5,-1,4, 3,-1,-1,-1, 0,-1,-1,3, -1,-1,6,-1, 5,-1,4,-1, 3,-1,1,-1], bass: [0, -4, -5, -2], tick: 2 },
+];
+const pluckCache = new Map();
+function pluckBuf(midi) {
+  if (pluckCache.has(midi)) return pluckCache.get(midi);
+  const sr = ctx.sampleRate, f = hz(midi), N = Math.max(2, Math.round(sr / f)), len = Math.floor(sr * 1.6);
+  const buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0), ring = new Float32Array(N);
+  for (let i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
+  let p = 0, prev = 0; const damp = 0.996 - Math.min(0.01, f / 60000);
+  for (let i = 0; i < len; i++) { const nx = (p + 1) % N, v = damp * 0.5 * (ring[p] + ring[nx]); d[i] = ring[p] * 0.6 + prev * 0.4; prev = ring[p]; ring[p] = v; p = nx; }
+  pluckCache.set(midi, buf); return buf;
+}
+let mus = null, song = 0, step = 0, nextT = 0, bar = 0, playingNow = false;
+function ensureMusic() {
+  if (mus || !ctx) return;
   const out = ctx.createGain(); out.gain.value = 0;
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 820; lp.Q.value = 0.4;
-  lp.connect(out).connect(master);
-  const osc = [];
-  for (let i = 0; i < 6; i++) { const o = ctx.createOscillator(); o.type = i % 2 ? 'triangle' : 'sine'; o.detune.value = (i % 2 ? 7 : -5); const g = ctx.createGain(); g.gain.value = i < 3 ? 0.33 : 0.14; o.connect(g).connect(lp); o.start(); osc.push(o); }
-  const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 260; lfo.connect(lg).connect(lp.frequency); lfo.start();
-  pad = { out, osc };
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400; lp.Q.value = 0.5;
+  const dl = ctx.createDelay(1), fb = ctx.createGain(), wet = ctx.createGain(); fb.gain.value = 0.28; wet.gain.value = 0.22;
+  lp.connect(out); lp.connect(dl); dl.connect(fb).connect(dl); dl.connect(wet).connect(out); out.connect(master);
+  const nl = ctx.sampleRate * 0.06, nb = ctx.createBuffer(1, nl, ctx.sampleRate), nd = nb.getChannelData(0);
+  for (let i = 0; i < nl; i++) nd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nl, 4);
+  mus = { out, lp, dl, noise: nb };
 }
-function setChord(i) {
-  const root = ROOTS[Math.max(0, padStage) % 4] * (padStage < 0 ? 0.75 : 1), ch = PROG[i % 4], t = ctx.currentTime;
-  pad.osc.forEach((o, k) => o.frequency.setTargetAtTime(root * Math.pow(2, ch[k % 3] / 12) * (k < 3 ? 1 : 2), t, 0.9));
+function playPluck(midi, t, g) {
+  const s = ctx.createBufferSource(), v = ctx.createGain(); s.buffer = pluckBuf(midi); v.gain.value = g; s.connect(v).connect(mus.lp); s.start(t); s.stop(t + 1.6);
 }
-
+function playBass(midi, t, dur) {
+  const o = ctx.createOscillator(), o2 = ctx.createOscillator(), v = ctx.createGain(), f = ctx.createBiquadFilter();
+  o.type = 'triangle'; o2.type = 'sine'; o.frequency.value = hz(midi); o2.frequency.value = hz(midi - 12);
+  f.type = 'lowpass'; f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(140, t + dur);
+  v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.16, t + 0.02); v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(f); o2.connect(f); f.connect(v).connect(mus.lp); o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+}
+function playTick(t, g, hi) {
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), v = ctx.createGain();
+  s.buffer = mus.noise; f.type = 'bandpass'; f.frequency.value = hi ? 7000 : 3200; f.Q.value = 1.2; v.gain.value = g;
+  s.connect(f).connect(v).connect(mus.lp); s.start(t);
+}
+function schedule() {
+  const S = SONGS[song], st = S.beat / 4; mus.dl.delayTime.value = S.beat * 0.75;
+  while (nextT < ctx.currentTime + 0.25) {
+    const i = step % 32, t = nextT;
+    if (i === 0) bar = (bar + 1) % 4;
+    const root = S.root + S.bass[bar], n = S.riff[i];
+    if (n >= 0) { const deg = S.scale[n % S.scale.length] + 12 * Math.floor(n / S.scale.length); playPluck(root + 12 + deg + (bar === 3 && i > 24 ? 12 : 0), t, i % 4 === 0 ? 0.5 : 0.34); }
+    if (i % 8 === 2) playBass(root - 12, t, st * 5);
+    if (playingNow && S.tick && i % 2 === 0) playTick(t, i % 4 === 2 ? 0.05 : 0.025, S.tick === 2 && i % 4 === 2);
+    step++; nextT += st;
+  }
+}
 export const Audio = {
   music(stage) {
-    if (!ctx) return; ensurePad();
-    padStage = stage; padChord = 0; padT = ctx.currentTime; setChord(0);
-    pad.out.gain.setTargetAtTime(!musicOn ? 0 : stage < 0 ? 0.035 : 0.05, ctx.currentTime, 1.2);
+    if (!ctx) return; ensureMusic();
+    song = stage < 0 ? 0 : 1 + (stage % 5); step = 0; bar = -1; nextT = ctx.currentTime + 0.4; playingNow = stage >= 0;
+    mus.out.gain.setTargetAtTime(!musicOn ? 0 : stage < 0 ? 0.32 : 0.4, ctx.currentTime, 0.6);
   },
-  setMusic(on) { musicOn = on; if (pad) pad.out.gain.setTargetAtTime(on ? 0.04 : 0, ctx.currentTime, 0.3); },
+  setMusic(on) { musicOn = on; if (mus) mus.out.gain.setTargetAtTime(on ? 0.4 : 0, ctx.currentTime, 0.3); },
   setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.7; },
   start() {
     if (ctx) { ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ctx = new AC();
-    setTimeout(() => { if (padStage === -2) Audio.music(-1); }, 50);
+    setTimeout(() => { if (!mus) Audio.music(-1); }, 50);
     master = ctx.createGain(); master.gain.value = muted ? 0 : 0.7; master.connect(ctx.destination);
     // brown noise for the flow
     const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
@@ -58,7 +101,8 @@ export const Audio = {
   update(state, L) {
     if (!ctx || !L) return;
     const t = ctx.currentTime;
-    if (pad && t - padT > 7) { padT = t; padChord++; setChord(padChord); }
+    if (mus && musicOn) schedule();
+    if (mus) mus.lp.frequency.setTargetAtTime(state.mode === 'play' ? 1500 + state.pulse * 900 : 2200, t, 0.1);
     const active = state.mode === 'play';
     const p = state.pulse * (state.restored ? 1.6 : 1);
     flowGain.gain.setTargetAtTime(active ? 0.1 + p * 0.22 : 0.06, t, 0.08);
