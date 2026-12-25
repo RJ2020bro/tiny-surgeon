@@ -65,7 +65,7 @@
   .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
   .btn { background: var(--txt); color: var(--ink); font: 800 17px/1 var(--sans); font-stretch: 88%; padding: 14px 20px; min-height: 48px; border-radius: 2px; }
   .btn.alt { background: transparent; color: var(--txt); box-shadow: inset 0 0 0 1px var(--line); }
-  .btn:focus-visible, .go:focus-visible, .mk:focus-visible, .opts button:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+  .btn:focus-visible, .go:focus-visible, .mk:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
   .small { font: 12.5px/1.4 var(--mono); color: var(--dim); margin-top: 6px; min-height: 1em; }
   .big { font: 600 48px/1 var(--mono); letter-spacing: -.02em; margin: 12px 0 6px; }
   .stars { display: inline-flex; gap: 6px; vertical-align: middle; }
@@ -73,13 +73,6 @@
   .star.on { background: var(--amber); }
   .fact { color: #cfccc4; font-size: 15px; border-top: 1px solid var(--line); padding-top: 12px; margin: 12px 0 4px; }
   .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-  .quizq { font: 800 23px/1.15 var(--sans); font-stretch: 88%; margin: 4px 0 14px; }
-  .opts { display: flex; flex-direction: column; gap: 8px; }
-  .opts button { text-align: left; padding: 13px 14px; min-height: 50px; box-shadow: inset 0 0 0 1px var(--line); font-size: 16px; border-radius: 2px; }
-  .opts button.right { box-shadow: inset 0 0 0 2px #6fbf73; background: rgba(111,191,115,.12); }
-  .opts button.wrong { box-shadow: inset 0 0 0 2px var(--red); background: rgba(216,53,42,.12); }
-  #quiz-why { display: none; font-size: 15px; color: #d8d5cd; border-left: 3px solid var(--amber); padding: 6px 0 6px 12px; margin-top: 14px; }
-  #quiz-why.show { display: block; }
   .setg { display: grid; gap: 16px; margin: 14px 0; }
   .setg label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 600; }
   .setg input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--amber); }
@@ -180,17 +173,7 @@
     <div class="small" id="card-best"></div>
     <div class="small" id="card-extra"></div>
     <p class="fact" id="card-fact"></p>
-    <div class="btns"><button id="card-next" class="btn">Question</button><button id="card-retry" class="btn alt">Retry</button></div>
-  </div>
-</section>
-
-<section id="quiz" class="ui">
-  <div class="panel">
-    <div id="quiz-kicker" class="kicker"></div>
-    <div class="quizq" id="quiz-q"></div>
-    <div class="opts" id="quiz-opts"></div>
-    <div id="quiz-why"></div>
-    <div class="btns"><button id="quiz-next" class="btn hidden">Next</button></div>
+    <div class="btns"><button id="card-next" class="btn">Next stage</button><button id="card-retry" class="btn alt">Retry</button></div>
   </div>
 </section>
 
@@ -202,7 +185,7 @@
     <div class="small" id="end-sum"></div>
     <div class="small" id="end-best"></div>
     <p class="fact">In a large-vessel stroke the brain loses about 1.9 million neurons for every minute without treatment (Saver, <i>Stroke</i>, 2006). Speed matters in real life too.</p>
-    <div class="btns"><button id="again" class="btn">Play again</button><button id="share" class="btn alt">Share</button><button id="sci-open2" class="btn alt">The science</button><button id="end-menu" class="btn alt">Menu</button></div>
+    <div class="btns"><button id="again" class="btn">Play again</button><button id="share" class="btn alt">Share</button><button id="end-menu" class="btn alt">Menu</button></div>
   </div>
 </section>
 

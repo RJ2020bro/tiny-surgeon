@@ -15,7 +15,7 @@ Steer a magnetic origami microrobot upstream through the bloodstream and clear t
 
 - Title screen is an angiogram of the route from the knee to the brain. Tap any unlocked stage on it, or run all four. Stars and best times are saved in the browser only.
 - Cues: an arrow points to the open lane when the flow pushes you back, and the Fold button pulses when it's time to snap.
-- One science question after each stage, with an explanation either way.
+- No quizzes: each stage ends on your time, stars, par and snap count, then straight into the next one.
 - Cross-section radar: your position, the wall shape ahead, valve slits, white blood cells and clot pieces, shaded by flow speed.
 - White blood cells roll along the wall in stages 2 to 4 and knock you back.
 - Settings: sound, camera shake, graphics (Auto, High, Balanced, Battery).

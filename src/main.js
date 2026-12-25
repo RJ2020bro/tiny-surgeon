@@ -506,7 +506,7 @@ function flowAt(s, rr) {
 const state = {
   mode: 'title', level: 0, t: 0, s: 2, x: 0, y: 0, vx: 0, vy: 0, vs: 0, pulse: 0.5, time: 0,
   fold: 0, folding: false, snapV: 0, hp: 100, caught: 0, missed: 0, restored: false, hurt: 0, blocked: 0, spin: 0, done: false,
-  phase: 'swim', nextFrag: 2, shake: 0, kick: 0, hits: 0, run: [], chain: true,
+  phase: 'swim', nextFrag: 2, shake: 0, kick: 0, hits: 0, snaps: 0, run: [], chain: true,
 };
 const input = { x: 0, y: 0, fold: false, keys: {} };
 
@@ -514,7 +514,7 @@ function loadLevel(i, attract = false) {
   L = LEVELS[i];
   path = samplePath(L);
   Object.assign(state, { level: i, s: attract ? 6 : 1.5, x: attract ? 0.12 : 0, y: attract ? -0.15 : 0, vx: 0, vy: 0, vs: 0, time: 0, fold: 0, folding: false, snapV: 0,
-    hp: 100, caught: 0, missed: 0, restored: false, hurt: 0, blocked: 0, done: false, nextFrag: 2, phase: 'swim', shake: 0, kick: 0, hits: 0 });
+    hp: 100, caught: 0, missed: 0, restored: false, hurt: 0, blocked: 0, done: false, nextFrag: 2, phase: 'swim', shake: 0, kick: 0, hits: 0, snaps: 0 });
   scene.fog.density = L.fog;
   buildVessel(); buildCells(); buildValves(); buildWBC(); buildClot(); resetMotes();
   for (const h of L.hints || []) h.shown = attract;
@@ -551,7 +551,7 @@ function physics(h) {
   else if (state.folding) {
     state.folding = false;
     if (state.fold > 0.25) {
-      state.snapV = 15 * state.fold; state.kick = state.fold; Audio.snap(state.fold);
+      state.snapV = 15 * state.fold; state.kick = state.fold; Audio.snap(state.fold); if (state.fold > 0.5) state.snaps++;
       if (state.phase === 'drill' && state.hp > 0) { state.hp -= 9 * state.fold; spawnFrag(true); state.shake = 0.5; }
     }
     state.fold = 0;
@@ -819,7 +819,7 @@ function hint(text, dur = 4) {
 }
 
 // ---------- screens ----------
-const SCREENS = ['title', 'card', 'quiz', 'end', 'science', 'settings', 'paused'];
+const SCREENS = ['title', 'card', 'end', 'science', 'settings', 'paused'];
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
   titleOn = id === 'title';
@@ -839,7 +839,7 @@ function finishLevel() {
   if (state.done) return;
   state.done = true; state.mode = 'card';
   const t = state.time, stars = starsFor(state.level, t, state.missed);
-  state.run[state.level] = { t, stars, quiz: false };
+  state.run[state.level] = { t, stars };
   const prev = Save.best(state.level);
   Save.record(state.level, t, stars);
   $('card-kicker').textContent = `Stage ${state.level + 1} of ${LEVELS.length}`;
@@ -848,45 +848,23 @@ function finishLevel() {
   $('card-best').textContent = prev && prev.t < t ? `Best ${prev.t.toFixed(1)} s` : 'New best';
   $('card-stars').innerHTML = starRow(stars);
   $('card-extra').textContent = L.clot ? `${state.caught} pieces caught, ${state.missed} escaped` : state.hits ? `${state.hits} white blood cell bump${state.hits > 1 ? 's' : ''}` : 'No bumps';
-  $('card-fact').textContent = L.fact;
+  const d = L.par - t;
+  $('card-fact').textContent = d >= 0 ? `${d.toFixed(1)} s under par.` : `${(-d).toFixed(1)} s over par. Three stars at ${L.par} s.`;
+  $('card-extra').textContent += state.snaps ? ` · ${state.snaps} snap${state.snaps > 1 ? 's' : ''}` : '';
+  $('card-next').textContent = state.chain && state.level < LEVELS.length - 1 ? 'Next stage' : state.chain ? 'See results' : 'Back to map';
   show('card');
   Audio.cardOpen();
 }
-function openQuiz() {
-  const q = L.quiz[Math.floor(Math.random() * L.quiz.length)];
-  const order = q.a.map((_, i) => i).sort(() => Math.random() - 0.5);
-  $('quiz-kicker').textContent = `Stage ${state.level + 1} question`;
-  $('quiz-q').textContent = q.q;
-  $('quiz-why').textContent = ''; $('quiz-why').classList.remove('show');
-  $('quiz-next').classList.add('hidden');
-  const box = $('quiz-opts'); box.innerHTML = ''; delete box.dataset.done;
-  for (const i of order) {
-    const b = document.createElement('button'); b.textContent = q.a[i];
-    b.addEventListener('click', () => {
-      if (box.dataset.done) return; box.dataset.done = '1';
-      const right = i === q.ok;
-      b.classList.add(right ? 'right' : 'wrong');
-      if (!right) box.children[order.indexOf(q.ok)].classList.add('right');
-      if (right) { state.run[state.level].quiz = true; Save.quiz(state.level); Audio.catch(); } else Audio.miss();
-      $('quiz-why').textContent = (right ? 'Right. ' : 'Not quite. ') + q.why; $('quiz-why').classList.add('show');
-      $('quiz-next').textContent = state.chain && state.level < LEVELS.length - 1 ? 'Next stage' : state.chain ? 'See results' : 'Back to map';
-      $('quiz-next').classList.remove('hidden');
-    });
-    box.appendChild(b);
-  }
-  show('quiz');
-}
-function nextAfterQuiz() {
+function nextStage() {
   if (!state.chain) { loadLevel(1, true); state.mode = 'title'; show('title'); return; }
   if (state.level < LEVELS.length - 1) return startLevel(state.level + 1);
   const tot = state.run.reduce((a, r) => a + (r ? r.t : 0), 0);
   const st = state.run.reduce((a, r) => a + (r ? r.stars : 0), 0);
-  const qz = state.run.reduce((a, r) => a + (r && r.quiz ? 1 : 0), 0);
   const prev = Save.data.bestRun;
   Save.run(tot);
   $('end-time').textContent = `${tot.toFixed(1)} s`;
   $('end-stars').innerHTML = starRow(st, LEVELS.length * 3);
-  $('end-sum').textContent = `${st} of ${LEVELS.length * 3} stars · ${qz} of ${LEVELS.length} questions right`;
+  $('end-sum').textContent = `${st} of ${LEVELS.length * 3} stars`;
   $('end-best').textContent = prev && prev < tot ? `Best run ${prev.toFixed(1)} s` : 'New best run';
   state.shareText = `I cleared a stroke clot in Tiny Surgeon in ${tot.toFixed(1)} s with ${st}/${LEVELS.length * 3} stars.`;
   loadLevel(3, true); state.restored = true; state.hp = 0; clotMat.userData.uDissolve.value = 1.05;
@@ -927,9 +905,8 @@ function startLevel(i) {
 }
 const on = (id, fn) => $(id).addEventListener('click', fn);
 on('play', () => { Audio.start(); state.chain = true; startLevel(0); });
-on('card-next', () => openQuiz());
+on('card-next', () => nextStage());
 on('card-retry', () => startLevel(state.level));
-on('quiz-next', () => nextAfterQuiz());
 on('again', () => { state.chain = true; startLevel(0); });
 on('end-menu', () => { loadLevel(1, true); show('title'); });
 on('share', async () => {
@@ -938,7 +915,7 @@ on('share', async () => {
   try { await navigator.clipboard.writeText(`${state.shareText} ${url}`); $('share').textContent = 'Copied'; } catch (e) { $('share').textContent = 'Could not copy'; }
 });
 let backTo = 'title';
-for (const id of ['sci-open', 'sci-open2']) on(id, () => { backTo = $('end').classList.contains('show') ? 'end' : 'title'; show('science'); });
+for (const id of ['sci-open']) on(id, () => { backTo = $('end').classList.contains('show') ? 'end' : 'title'; show('science'); });
 on('sci-close', () => show(backTo));
 on('settings-open', () => { renderSettings(); show('settings'); });
 on('settings-close', () => show('title'));
@@ -1055,7 +1032,7 @@ function loop(now) {
 }
 
 // test hooks
-window.__ts = { state, input, LEVELS, startLevel, finishLevel, openQuiz, frags: () => frags, renderer, step: (h) => { physics(h); visuals(h); },
+window.__ts = { state, input, LEVELS, startLevel, finishLevel, nextStage, frags: () => frags, renderer, step: (h) => { physics(h); visuals(h); },
   hide: () => { rbc.visible = false; motes.visible = false; beam.visible = false; } };
 
 Audio.setMuted(!Save.settings.sound);
