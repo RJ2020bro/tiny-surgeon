@@ -256,7 +256,7 @@ const pickMesh = new THREE.InstancedMesh(SHELL.shell, pickMat, 8); pickMesh.frus
 const FORMS = ['swim', 'stream', 'scaffold'];
 function formationSlots(form, n, R) {
   const out = [];
-  if (form === 'stream') for (let i = 0; i < n; i++) out.push([0, 0, -i * 0.2]);
+  if (form === 'stream') for (let i = 0; i < n; i++) out.push([0, 0, i * 0.17 - 0.1]);
   else if (form === 'scaffold') { const rr = R * 0.72; for (let i = 0; i < n; i++) { const a = (i / n) * TAU + Math.PI / 2; out.push([Math.cos(a) * rr, Math.sin(a) * rr, 0]); } }
   else { out.push([0, 0, 0]); for (let i = 1; i < n; i++) { const a = ((i - 1) / Math.max(1, n - 1)) * TAU + 0.3; out.push([Math.cos(a) * 0.2, Math.sin(a) * 0.2, -0.05 * (i % 2)]); } }
   return out;
@@ -408,7 +408,7 @@ function physics(h) {
       state.tx += sa * w * h * 4; state.ty -= ca * w * h * 4;
     }
   }
-  const kf = 1 - Math.exp(-h * 16);
+  const kf = 1 - Math.exp(-h * 22);
   state.cx += (state.tx - state.cx) * kf; state.cy += (state.ty - state.cy) * kf;
 
   // forward speed: steady, a little slower in each heartbeat surge
@@ -507,6 +507,11 @@ function coach(need) {
 }
 
 // ---------- visuals (once per frame) ----------
+const aimMat = new THREE.MeshBasicMaterial({ color: 0xf2a900, transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: THREE.DoubleSide, fog: false });
+const aim = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48), aimMat); aim.renderOrder = 10; aim.frustumCulled = false; world.add(aim);
+const aimDot = new THREE.Mesh(new THREE.CircleGeometry(0.045, 16), aimMat); aimDot.renderOrder = 10; aimDot.frustumCulled = false; world.add(aimDot);
+let aimShow = 0;
+let pid = null, lx = 0, ly = 0;
 const camPos = new THREE.Vector3(), _look = new THREE.Vector3(), _cf = mkFrame(), _ff = mkFrame(); let camInit = false;
 const vig = $('vignette'); let lastHurt = -1;
 function visuals(dt) {
@@ -526,7 +531,7 @@ function visuals(dt) {
     _sv.setScalar(blink ? 0.0001 : 1); _m.compose(_v, _q2, _sv); bots.setMatrixAt(k, _m); lenses.setMatrixAt(k, _m); k++;
   }
   for (let i = dying.length - 1; i >= 0; i--) {
-    const dd = dying[i]; dd.age += dt; dd.s -= dt * 2.5; dd.x += dd.vx * dt; dd.y += dd.vy * dt; dd.vy -= dt * 3;
+    const dd = dying[i]; dd.age += dt; dd.s += dt * S.speed * 0.85; dd.x += dd.vx * dt; dd.y += dd.vy * dt; dd.vy -= dt * 3;
     if (dd.age > 0.9 || k >= bots.count) { dying.splice(i, 1); continue; }
     toWorld(dd.s, dd.x, dd.y, _v, _bf); _sv.setScalar(1 - dd.age); _m.compose(_v, _q, _sv); bots.setMatrixAt(k, _m); lenses.setMatrixAt(k, _m); k++;
   }
@@ -535,8 +540,13 @@ function visuals(dt) {
   let pk = 0;
   for (const o of obs) if (o.t === 'pickup' && !o.done && Math.abs(o.s - state.s) < 20 && pk < 8) { toWorld(o.s, o.x, o.y, _v, _bf); _m2.makeRotationZ(state.t * 3); _q2.setFromRotationMatrix(_m2).premultiply(_q); _sv.setScalar(1); _m.compose(_v, _q2, _sv); pickMesh.setMatrixAt(pk++, _m); o.mesh.scale.setScalar(0.3 * (1 + 0.1 * Math.sin(state.t * 6))); }
   pickMesh.count = pk; pickMesh.instanceMatrix.needsUpdate = true;
-  for (const o of obs) if (o.t === 'wbc' && o.mesh) { o.mesh.rotation.x += dt * 0.6; o.mesh.rotation.y += dt * 0.4; }
-  else if (o.t === 'debris' && o.mesh) o.mesh.rotation.z += dt * 0.5;
+  // cells and debris you've passed shrink away before they reach the camera, so they never block the view
+  for (const o of obs) {
+    if ((o.t !== 'wbc' && o.t !== 'debris') || !o.mesh) continue;
+    if (o.base === undefined) o.base = o.mesh.scale.x;
+    const k = clamp((o.s - state.s + 0.9) / 0.7, 0, 1); o.mesh.visible = k > 0.01; o.mesh.scale.setScalar(o.base * k);
+    if (o.t === 'wbc') { o.mesh.rotation.x += dt * 0.6; o.mesh.rotation.y += dt * 0.4; } else o.mesh.rotation.z += dt * 0.5;
+  }
   if (goalSprite) goalSprite.material.opacity = 0.7 + 0.25 * Math.sin(state.t * 5);
 
   // light rides just ahead of the swarm
@@ -545,17 +555,24 @@ function visuals(dt) {
   beam.position.copy(headlight.position); beam.quaternion.copy(_q);
   moteMat.uniforms.uLightPos.value.copy(headlight.position); moteMat.uniforms.uLightDir.value.copy(_ff.t); moteMat.uniforms.uSize.value = renderer.getPixelRatio();
 
+  // aim ring at the steering target, sized to the formation (instant feedback while the swarm catches up)
+  aimShow = Math.max(0, aimShow - dt * 2.5); if (pid !== null && state.mode === 'play') aimShow = 1;
+  aimMat.opacity = 0.8 * aimShow; aim.visible = aimDot.visible = aimShow > 0.01;
+  if (aim.visible) {
+    const as = state.s + 0.15; toWorld(as, state.tx, state.ty, aim.position, _bf); aim.quaternion.copy(_q);
+    aim.scale.setScalar(Math.max(0.12, formExtent(state.form)) * (state.form === 'stream' ? 1.4 : 1.05)); aimDot.position.copy(aim.position); aimDot.quaternion.copy(_q);
+  }
   // camera: behind and a little above the swarm, never rolls (up = the vessel frame's screen-up)
   const cs = state.s - (state.mode === 'title' ? 1.6 : 1.45);
   frameAt(cs, _cf);
   const ext = formExtent(state.form);
-  _v.copy(_cf.p).addScaledVector(_cf.r, state.cx * 0.55).addScaledVector(_cf.n, state.cy * 0.55 + 0.18 * S.R + ext * 0.15);
+  _v.copy(_cf.p).addScaledVector(_cf.r, state.cx * 0.35).addScaledVector(_cf.n, state.cy * 0.35 + 0.18 * S.R + ext * 0.15);
   if (!camInit) { camPos.copy(_v); camInit = true; }
-  camPos.lerp(_v, 1 - Math.exp(-dt * 10));
+  camPos.lerp(_v, 1 - Math.exp(-dt * 12));
   camera.position.copy(camPos);
   if (Save.settings.motion && state.shake > 0) camera.position.addScaledVector(_cf.r, (Math.random() - 0.5) * state.shake * 0.03).addScaledVector(_cf.n, (Math.random() - 0.5) * state.shake * 0.03);
   frameAt(state.s + 2.4, _cf);
-  _look.copy(_cf.p).addScaledVector(_cf.r, state.cx * 0.5).addScaledVector(_cf.n, state.cy * 0.5);
+  _look.copy(_cf.p).addScaledVector(_cf.r, state.cx * 0.3).addScaledVector(_cf.n, state.cy * 0.3);
   camera.up.copy(_cf.n); camera.lookAt(_look);
   const fov = (innerWidth < innerHeight ? 76 : 64) + (Save.settings.motion ? state.kick * 5 : 0);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -801,7 +818,6 @@ function applySettings() {
 }
 
 // ---------- input: drag anywhere moves the swarm, 1:1 with your finger ----------
-let pid = null, lx = 0, ly = 0;
 canvas.addEventListener('pointerdown', (e) => {
   if (state.mode !== 'play' || pid !== null) return;
   pid = e.pointerId; lx = e.clientX; ly = e.clientY;
@@ -861,16 +877,36 @@ function loop(now) {
   if (titleOn) { if (titleSince++ > 40 && titleSince % 30) return; } else titleSince = 0;
   if (state.mode !== 'paused') {
     acc += dt; let n = 0;
-    while (acc >= PHYS_DT && n < 6) { physics(PHYS_DT); acc -= PHYS_DT; n++; }
+    while (acc >= PHYS_DT && n < 6) { snapPrev(); physics(PHYS_DT); acc -= PHYS_DT; n++; }
     if (n === 6) acc = 0;
-    visuals(dt);
+    drawInterpolated(dt, acc / PHYS_DT);
     if (state.mode === 'play') updateHUD(dt);
   }
   renderer.render(scene, camera);
 }
 
+// Render interpolation: physics runs at a fixed 60 Hz, but screens draw at 30 (Low Power Mode), 60, 120 or
+// anything in between. Without blending, frames that run 0 or 2 physics steps make the swarm stutter.
+// Each frame draws the state blended between the last two physics steps.
+const _pv = { s: 0, cx: 0, cy: 0, n: -1, b: [] }, _cur = { s: 0, cx: 0, cy: 0, b: [] };
+function snapPrev() {
+  _pv.s = state.s; _pv.cx = state.cx; _pv.cy = state.cy; _pv.n = state.bots.length;
+  for (let i = 0; i < state.bots.length; i++) { const b = state.bots[i], q = _pv.b[i] || (_pv.b[i] = { x: 0, y: 0, z: 0 }); q.x = b.x; q.y = b.y; q.z = b.z; }
+}
+function drawInterpolated(dt, a) {
+  const ok = _pv.n === state.bots.length && Math.abs(state.s - _pv.s) < 1 && a > 0 && a < 1;
+  if (!ok || window.__noInterp) return visuals(dt);
+  _cur.s = state.s; _cur.cx = state.cx; _cur.cy = state.cy;
+  state.s = _pv.s + (_cur.s - _pv.s) * a; state.cx = _pv.cx + (_cur.cx - _pv.cx) * a; state.cy = _pv.cy + (_cur.cy - _pv.cy) * a;
+  for (let i = 0; i < state.bots.length; i++) { const b = state.bots[i], q = _pv.b[i], c = _cur.b[i] || (_cur.b[i] = { x: 0, y: 0, z: 0 });
+    c.x = b.x; c.y = b.y; c.z = b.z; b.x = q.x + (c.x - q.x) * a; b.y = q.y + (c.y - q.y) * a; b.z = q.z + (c.z - q.z) * a; }
+  visuals(dt);
+  state.s = _cur.s; state.cx = _cur.cx; state.cy = _cur.cy;
+  for (let i = 0; i < state.bots.length; i++) { const b = state.bots[i], c = _cur.b[i]; b.x = c.x; b.y = c.y; b.z = c.z; }
+}
+
 // test hooks
-window.__ts = { startDeep, state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
+window.__ts = { scene, camera, TIER: () => TIER, startDeep, state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
 
 // boot behind the loading screen
 const bootStep = (f, label) => { $('boot-bar').style.animation = 'none'; $('boot-bar').style.transform = `scaleX(${f})`; $('boot-st').textContent = label; return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); };

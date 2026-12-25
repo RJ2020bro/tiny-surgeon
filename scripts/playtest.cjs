@@ -1,4 +1,5 @@
-const { chromium } = require('playwright') // run: node scripts/playtest.cjs (local server on :8123);
+// Bot playtest. Run: node scripts/playtest.cjs (needs a local server on :8123 and Playwright)
+const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 390, height: 664 } });
@@ -11,7 +12,7 @@ const { chromium } = require('playwright') // run: node scripts/playtest.cjs (lo
       const T = window.__ts, st = T.state; st.chain = false; T.startStage(i);
       const S = T.STAGES[i]; const log = []; let lastLost = 0;
       for (let k = 0; k < 60 * 200 && st.mode === 'play' && !st.done; k++) {
-        const obs = T.obs(); const tail = 0.2 * st.bots.length + 0.3; let best = null, bd = 1e9;
+        const obs = T.obs(); const tail = 0.5; let best = null, bd = 1e9;
         for (const o of obs) { const a = o.s - st.s; const len = o.len || 0;
           if (a > 2.6 || a + len < -(o.t === 'valve' || o.t === 'sten' ? tail : 0.6)) continue;
           if (o.t === 'pickup' && o.done) continue; const dd = Math.max(0, a); if (dd < bd) { bd = dd; best = o; } }
