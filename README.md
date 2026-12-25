@@ -12,7 +12,7 @@ The swarm moves forward on its own. Drag anywhere on the screen to move it acros
 - **Stream**: single file, to fit through valve slits and narrowings.
 - **Scaffold**: the robots ring the wall and hold it open where an artery is collapsing. It also lets debris pass through the middle of the ring.
 
-Each hit costs at most one robot, and you can pick up spare robots on the way. Your score is how many robots reach the target.
+Each hit costs at most one robot, and you can pick up spare robots on the way. Your score is how many robots reach the target, out of the ones you started with plus any you picked up.
 
 ## Stages
 
@@ -21,6 +21,8 @@ Each hit costs at most one robot, and you can pick up spare robots on the way. Y
 3. **Scaffold** (femoral artery): brace collapsing walls and finish by holding one open.
 4. **Tumor run** (liver artery): narrowings, debris and a collapse on the way to a tumor.
 5. **The clot** (brain artery): everything at once, with a small target.
+
+**Deep dive** (unlocks after Valves): endless legs built from a random seed, each faster and busier, with fewer spare robots. Your score is how far the swarm gets.
 
 ## Options
 

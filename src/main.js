@@ -2,7 +2,7 @@
 // obstacles, and deliver the payload. MIT License. See LICENSE.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { STAGES } from './stages.js';
+import { STAGES, makeLeg } from './stages.js';
 import { makeCellNormalMap } from './textures.js';
 import { FINISHES, kreslingShellGeometry } from './robot.js';
 import { Audio } from './audio.js';
@@ -350,20 +350,20 @@ const input = { keys: {} };
 const MOD = { speed: 1, fog: 1, bots: 0 };
 function makeBots(n) { state.bots = []; for (let i = 0; i < n; i++) state.bots.push({ x: 0, y: 0, z: 0, spin: Math.random() * TAU }); }
 
-function loadStage(i, attract = false) {
-  S = STAGES[i];
+function loadStage(i, attract = false, def = null, keep = 0) {
+  S = def || STAGES[i];
   obs = S.obstacles.map((o) => ({ ...o, amt: 0, done: false, hit: false, braced: false }));
   if (S.goal.kind === 'brace') obs.push({ t: 'collapse', s: S.goal.s, len: S.goal.len, amt: 0, goal: true });
   path = samplePath(S);
   const d = DIFF[Save.settings.difficulty] || DIFF.normal;
   state.start = Math.max(1, (state.daily ? Math.min(d.bots, 5) : d.bots) + MOD.bots);
   Object.assign(state, { stage: i, s: attract ? 6 : 1.5, time: 0, cx: 0, cy: 0, tx: 0, ty: 0, form: 'swim', lost: 0, picked: 0, inv: 0, slow: 1, shake: 0, braced: 0, done: false, delivered: 0, hurt: 0, kick: 0, coach: null });
-  makeBots(state.start);
+  makeBots(keep || state.start);
   scene.fog.density = S.fog * MOD.fog;
   uniformsShared.uR.value = S.R;
   buildVessel(); buildObstacles(); resetCells(); resetMotes();
   rbc.visible = true;
-  $('stage-chip').textContent = `${i + 1}/${STAGES.length} · ${S.name}`;
+  $('stage-chip').textContent = def ? `Deep dive · leg ${state.deep.leg + 1}` : `${i + 1}/${STAGES.length} · ${S.name}`;
   camInit = false;
   setForm('swim', true);
 }
@@ -476,6 +476,7 @@ function physics(h) {
 
   // delivery
   const g = S.goal;
+  if (g.kind === 'leg' && state.s >= g.s) return nextLeg();
   if (g.kind === 'ring' && state.s >= g.s) {
     let n = 0; for (const b of state.bots) if (Math.hypot(state.cx + b.x - g.x, state.cy + b.y - g.y) < g.r) n++;
     finish(n);
@@ -599,12 +600,13 @@ function show(id) {
   if (titleOn) renderTitle();
   $('hud').classList.toggle('show', id === 'hud');
 }
+const totalBots = () => state.start + state.picked;
 const starsFor = (delivered, start) => (delivered >= start ? 3 : delivered >= Math.ceil(start * 0.6) ? 2 : delivered > 0 ? 1 : 0);
 const starRow = (n, of = 3) => Array.from({ length: of }, (_, i) => `<span class="star ${i < n ? 'on' : ''}"></span>`).join('');
 function finish(n) {
   if (state.done) return;
   state.done = true; state.delivered = n; state.mode = 'card';
-  const stars = starsFor(n, state.start);
+  const stars = starsFor(n, totalBots());
   state.run[state.stage] = { n, stars, t: state.time };
   const prev = Save.best(state.stage), before = Save.stars();
   let dayBest = false;
@@ -616,10 +618,10 @@ function finish(n) {
   $('card-kicker').textContent = state.daily ? `Daily · ${state.daily.mod.name}` : `Stage ${state.stage + 1} of ${STAGES.length} · ${S.place}`;
   $('card-title').textContent = n ? (S.goal.kind === 'brace' ? 'Wall braced' : 'Payload delivered') : 'Missed the target';
   $('card-big').textContent = `${n}`;
-  $('card-of').textContent = `of ${state.start} robots delivered`;
+  $('card-of').textContent = `of ${totalBots()} robots delivered`;
   $('card-stars').innerHTML = starRow(stars);
   $('card-best').textContent = state.daily ? (dayBest ? 'Best today' : `Best today ${Save.daily(state.daily.key)}`) : prev && prev.n > n ? `Best ${prev.n}` : prev && prev.n === n ? '' : 'New best';
-  $('card-extra').textContent = [state.picked ? `${state.picked} picked up` : '', state.lost ? `${state.lost} lost` : 'none lost', state.braced ? `${state.braced} braced` : ''].filter(Boolean).join(' · ');
+  $('card-extra').textContent = [state.picked ? `started with ${state.start}, picked up ${state.picked}` : '', state.lost ? `${state.lost} lost` : 'none lost', state.braced ? `${state.braced} braced` : ''].filter(Boolean).join(' · ');
   $('card-unlock').textContent = unlocked.length ? `New robot finish: ${unlocked.map((f) => f.name).join(', ')}` : '';
   const hasNext = state.stage < STAGES.length - 1 && !state.daily && n > 0;
   $('card-next').textContent = state.chain && !state.daily ? (hasNext ? 'Next stage' : 'See results') : hasNext ? 'Next stage' : 'Menu';
@@ -628,6 +630,7 @@ function finish(n) {
 }
 function fail() {
   if (state.done) return;
+  if (state.deep) return deepOver();
   state.done = true; state.mode = 'card'; Audio.miss();
   $('card-kicker').textContent = `Stage ${state.stage + 1} · ${S.place}`;
   $('card-title').textContent = 'Swarm lost';
@@ -639,7 +642,38 @@ function fail() {
   state.failNext = true;
   setTimeout(() => show('card'), 600);
 }
+function deepDist() { return Math.round(state.deep.leg * 116 + state.s); }
+function nextLeg() {
+  const d = state.deep, keep = state.bots.length; d.leg++; d.picked += state.picked; d.lost += state.lost;
+  loadStage(0, false, makeLeg(d.leg, d.seed), keep);
+  state.mode = 'play'; camInit = false;
+  pop(`LEG ${d.leg + 1} · FASTER`, 'big'); flash(); Audio.catch();
+}
+function deepOver() {
+  const d = state.deep; state.done = true; state.mode = 'card'; Audio.miss();
+  const dist = deepDist(), best = Save.data.deep || 0, nb = dist > best;
+  if (nb) Save.setTop('deep', dist);
+  $('card-kicker').textContent = `Deep dive · reached leg ${d.leg + 1}`;
+  $('card-title').textContent = 'Swarm lost';
+  $('card-big').textContent = `${dist}`; $('card-of').textContent = 'mm travelled';
+  $('card-stars').innerHTML = ''; $('card-best').textContent = nb ? 'New best' : `Best ${best} mm`;
+  $('card-extra').textContent = `${d.picked + state.picked} picked up · ${d.lost + state.lost} lost`;
+  $('card-unlock').textContent = '';
+  $('card-next').textContent = 'Dive again'; $('card-menu').classList.remove('hidden');
+  state.failNext = true;
+  setTimeout(() => show('card'), 600);
+}
+function startDeep() {
+  state.chain = false; state.daily = null; setMod(null);
+  state.deep = { leg: 0, seed: (Date.now() / 1000) | 0, picked: 0, lost: 0 };
+  loadStage(0, false, makeLeg(0, state.deep.seed));
+  state.mode = 'play'; show('hud'); $('coach').classList.remove('show');
+  $('intro-name').textContent = 'Deep dive'; $('intro-place').textContent = 'Endless. How far can the swarm go?';
+  $('intro').classList.add('show'); setTimeout(() => $('intro').classList.remove('show'), 2200);
+  Audio.music(4);
+}
 function nextStage() {
+  if (state.deep && state.failNext) { state.failNext = false; return startDeep(); }
   if (state.failNext) { state.failNext = false; return startStage(state.stage); }
   if (state.daily) return toTitle();
   if (!state.chain) return state.stage < STAGES.length - 1 && state.delivered > 0 ? startStage(state.stage + 1) : toTitle();
@@ -652,7 +686,7 @@ function nextStage() {
   state.shareText = `My robot swarm delivered ${tot} payloads across five stages of Tiny Surgeon (${st}/${STAGES.length * 3} stars).`;
   state.mode = 'title'; show('end');
 }
-function toTitle() { state.daily = null; MOD.speed = 1; MOD.fog = 1; MOD.bots = 0; loadStage(0, true); state.mode = 'title'; show('title'); Audio.music(-1); }
+function toTitle() { state.daily = null; state.deep = null; MOD.speed = 1; MOD.fog = 1; MOD.bots = 0; loadStage(0, true); state.mode = 'title'; show('title'); Audio.music(-1); }
 
 // title: a clean list of stages over the angiogram
 function renderTitle() {
@@ -672,6 +706,13 @@ function renderTitle() {
     el.addEventListener('click', () => { Audio.start(); state.chain = false; state.daily = null; startStage(i); });
     list.appendChild(el);
   });
+  const deepOpen = !!Save.best(1), dbest = Save.data.deep || 0, dr = document.createElement('button');
+  dr.className = 'srow deep' + (deepOpen ? '' : ' locked'); dr.disabled = !deepOpen;
+  dr.innerHTML = '<span class="n">∞</span><span class="nm"><b>Deep dive</b><i></i></span><span class="sr"></span>';
+  dr.querySelector('i').textContent = deepOpen ? 'Endless, faster every leg' : 'Clear Valves to unlock';
+  dr.querySelector('.sr').textContent = deepOpen ? (dbest ? `${dbest} mm` : 'Play') : '';
+  dr.addEventListener('click', () => { Audio.start(); startDeep(); });
+  list.appendChild(dr);
   const all = STAGES.every((_, i) => Save.best(i));
   $('play').textContent = next < 0 ? (all ? 'Play all five' : 'Play') : next === 0 ? 'Start' : `Continue · ${STAGES[next].name}`;
   $('play').dataset.next = next < 0 ? 0 : next;
@@ -679,6 +720,7 @@ function renderTitle() {
   $('daily').querySelector('span').textContent = db !== null && db !== undefined ? `${STAGES[dp.lv].name} · ${db} delivered` : `${STAGES[dp.lv].name} · ${dp.mod.name}`;
 }
 function startStage(i) {
+  state.deep = null;
   setMod(state.daily ? state.daily.mod : null);
   if (state.chain && i === 0 && !state.daily) state.run = [];
   loadStage(i);
@@ -701,7 +743,7 @@ const on = (id, fn) => $(id).addEventListener('click', fn);
 on('play', () => { Audio.start(); state.daily = null; const n = +$('play').dataset.next; state.chain = n === 0; startStage(n); });
 on('daily', () => { Audio.start(); const k = todayKey(), p = dailyPick(k); state.chain = false; state.daily = { key: k, mod: p.mod }; startStage(p.lv); });
 on('card-next', () => nextStage());
-on('card-retry', () => { state.failNext = false; startStage(state.stage); });
+on('card-retry', () => { state.failNext = false; if (state.deep) startDeep(); else startStage(state.stage); });
 on('card-menu', () => toTitle());
 on('again', () => { state.chain = true; startStage(0); });
 on('end-menu', () => toTitle());
@@ -719,7 +761,7 @@ on('garage-close', () => show('title'));
 on('pause', () => togglePause());
 on('resume', () => togglePause());
 on('quit', () => toTitle());
-on('restart', () => { state.mode = 'play'; startStage(state.stage); });
+on('restart', () => { state.mode = 'play'; if (state.deep) startDeep(); else startStage(state.stage); });
 function togglePause() {
   if (state.mode === 'play') { state.mode = 'paused'; show('paused'); }
   else if (state.mode === 'paused') { state.mode = 'play'; show('hud'); last = performance.now(); }
@@ -828,7 +870,7 @@ function loop(now) {
 }
 
 // test hooks
-window.__ts = { state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
+window.__ts = { startDeep, state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
 
 // boot behind the loading screen
 const bootStep = (f, label) => { $('boot-bar').style.animation = 'none'; $('boot-bar').style.transform = `scaleX(${f})`; $('boot-st').textContent = label; return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); };

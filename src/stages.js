@@ -116,3 +116,29 @@ export const STAGES = [
     goal: { s: 116, x: 0, y: 0, r: 0.5, kind: 'ring', label: 'The clot', tint: 0x5a0a08, clot: true },
   },
 ];
+
+// Deep dive: endless legs built from a seed. Each leg is a little faster and busier; robots carry over.
+export function makeLeg(k, seed) {
+  let h = (seed * 2654435761 + k * 40503) >>> 0;
+  const rnd = () => { h = (Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9) >>> 0; return (h >>> 8) / 16777216; };
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const R = Math.max(0.86, 1.0 - k * 0.02), gapS = Math.max(5.2, 8.5 - k * 0.45);
+  const obstacles = []; let s = 11, lastPick = 0;
+  const kinds = k === 0 ? ['plaque', 'wbc', 'valve', 'plaque', 'wbc'] : ['plaque', 'wbc', 'valve', 'sten', 'debris', 'collapse', 'wbc', 'plaque', 'valve'];
+  while (s < 108) {
+    if (s - lastPick > 24 + k * 10) { obstacles.push({ t: 'pickup', s, x: (rnd() - 0.5) * 0.8, y: (rnd() - 0.5) * 0.8 }); lastPick = s; s += 4; continue; }
+    const t = pick(kinds), a = rnd() * P * 2;
+    if (t === 'plaque') obstacles.push({ t, s, a, h: 0.42 + rnd() * 0.12, w: 1.4 });
+    else if (t === 'wbc') { const r = 0.2 + rnd() * 0.12; obstacles.push({ t, s, x: Math.cos(a) * (R - r - 0.2) * rnd(), y: Math.sin(a) * (R - r - 0.2) * rnd(), r }); }
+    else if (t === 'valve') obstacles.push({ t, s, a, o: (rnd() - 0.5) * 0.5, gap: 0.21 });
+    else if (t === 'sten') { obstacles.push({ t, s, len: 4, r: 0.3 }); s += 5; }
+    else if (t === 'debris') obstacles.push({ t, s, x: (rnd() - 0.5) * 0.1, y: (rnd() - 0.5) * 0.1, r: 0.28 + rnd() * 0.05 });
+    else if (t === 'collapse') { obstacles.push({ t, s, len: 5 }); s += 5; }
+    s += gapS * (0.85 + rnd() * 0.3) * (k >= 2 && rnd() < Math.min(0.45, k * 0.06) ? 0.55 : 1);
+  }
+  return {
+    id: 'deep', name: 'Deep dive', place: `Leg ${k + 1}`, job: k ? `Leg ${k + 1}: faster` : 'Endless. How far can the swarm go?',
+    points: wind(15, 122, 1.2 + rnd() * 1.0, rnd() * 7), R, speed: Math.min(4.2, 2.7 + k * 0.16), pulse: 'heart', beat: Math.max(0.7, 1.0 - k * 0.04), fog: 0.08,
+    obstacles, goal: { s: 116, x: 0, y: 0, r: 1, kind: 'leg' },
+  };
+}
