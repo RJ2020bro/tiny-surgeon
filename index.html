@@ -34,14 +34,14 @@
   .ovl { position: absolute; font: 11px/1.35 var(--mono); color: rgba(15,16,18,.62); pointer-events: none; }
   .ovl.tl { left: calc(14px + var(--sl)); top: calc(12px + var(--st)); } .ovl.tr { right: calc(14px + var(--sr)); top: calc(12px + var(--st)); text-align: right; }
   .brand { position: absolute; left: calc(18px + var(--sl)); top: calc(54px + var(--st)); max-width: 60vw; }
-  h1 { margin: 0; font: 900 clamp(44px, 13vw, 92px)/.86 var(--sans); font-stretch: 78%; letter-spacing: -.01em; text-transform: uppercase; color: var(--ink); }
+  h1 { margin: 0; font: 900 clamp(44px, min(13vw, 17vh), 92px)/.86 var(--sans); font-stretch: 78%; letter-spacing: -.01em; text-transform: uppercase; color: var(--ink); }
   .tag { margin-top: 10px; font: 500 15px/1.35 var(--sans); max-width: 28ch; color: rgba(15,16,18,.8); }
   .mk { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 8px; pointer-events: auto; color: var(--ink); min-height: 44px; }
   .mk .dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--film); font: 600 13px/1 var(--mono); box-shadow: 0 0 0 4px rgba(185,183,176,.85); }
-  .mk .lbl { position: absolute; left: 38px; top: 50%; transform: translateY(-50%); white-space: nowrap; text-align: left; background: rgba(190,188,181,.88); padding: 4px 8px 5px; border-radius: 2px; }
+  .mk .lbl { position: absolute; left: 38px; top: 50%; transform: translateY(-50%); white-space: nowrap; text-align: left; background: rgba(196,194,187,.95); padding: 4px 8px 5px; border-radius: 2px; box-shadow: 0 1px 0 rgba(15,16,18,.18); }
   .mk b { display: block; font: 800 15px/1.1 var(--sans); font-stretch: 85%; }
   .mk i { display: block; font: 11px/1.3 var(--mono); font-style: normal; color: rgba(15,16,18,.7); }
-  .mk.locked { opacity: .45; } .mk.locked .dot { background: transparent; color: var(--ink); border: 2px solid var(--ink); }
+  .mk.locked .dot { background: rgba(190,188,181,.9); color: rgba(15,16,18,.55); border: 2px solid rgba(15,16,18,.45); box-shadow: none; } .mk.locked .lbl { background: rgba(190,188,181,.94); } .mk.locked b { color: rgba(15,16,18,.62); } .mk.locked i { color: rgba(15,16,18,.55); }
   .mk.next .dot { background: var(--amber); color: var(--ink); animation: ping 1.6s ease-out infinite; }
   @keyframes ping { 0% { box-shadow: 0 0 0 4px rgba(185,183,176,.85), 0 0 0 4px rgba(242,169,0,.6); } 100% { box-shadow: 0 0 0 4px rgba(185,183,176,.85), 0 0 0 18px rgba(242,169,0,0); } }
   .dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px calc(14px + var(--sr)) calc(16px + var(--sb)) calc(14px + var(--sl)); display: flex; gap: 4px 6px; align-items: center; flex-wrap: wrap;
@@ -83,6 +83,7 @@
 
   /* ---- HUD ---- */
   #hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s; }
+  #hud::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: calc(130px + var(--st)); background: linear-gradient(rgba(6,4,4,.62), rgba(6,4,4,.28) 60%, rgba(6,4,4,0)); }
   #hud.show { opacity: 1; } #hud.show #pause { pointer-events: auto; }
   .top { position: absolute; left: 0; right: 0; top: 0; padding: calc(10px + var(--st)) calc(12px + var(--sr)) 0 calc(14px + var(--sl)); display: flex; align-items: center; gap: 12px; }
   #timer { font: 600 17px/1 var(--mono); min-width: 54px; text-shadow: 0 1px 6px rgba(0,0,0,.7); }
@@ -101,7 +102,7 @@
   #hint { position: absolute; left: 50%; bottom: calc(138px + var(--sb)); transform: translate(-50%, 6px); width: min(86vw, 420px); background: var(--glass); color: var(--txt);
     border-left: 3px solid var(--amber); padding: 11px 14px; font-size: 15px; font-weight: 500; opacity: 0; transition: opacity .3s, transform .3s; }
   #hint.show { opacity: 1; transform: translate(-50%, 0); }
-  #flowtag { position: absolute; left: 50%; top: 60%; transform: translateX(-50%); font: 600 12px/1 var(--mono); color: var(--ink); background: var(--amber); padding: 5px 9px; opacity: 0; transition: opacity .2s; }
+  #flowtag { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); font: 600 12px/1 var(--mono); color: var(--ink); background: var(--amber); padding: 5px 9px; opacity: 0; transition: opacity .2s; }
   #flowtag.show { opacity: 1; }
   #lane { position: absolute; left: 0; top: 0; width: 46px; height: 46px; margin: -23px 0 0 -23px; opacity: 0; transition: opacity .25s; }
   #lane.show { opacity: 1; }
@@ -116,7 +117,7 @@
   #pad { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255,255,255,.3); opacity: 0; pointer-events: none; }
   #pad.show { opacity: 1; }
   #knob { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,.45); }
-  #intro { position: fixed; left: 0; right: 0; top: 24vh; text-align: center; pointer-events: none; opacity: 0; transition: opacity .4s; text-shadow: 0 2px 14px rgba(0,0,0,.7); }
+  #intro { position: fixed; left: 0; right: 0; top: 24vh; text-align: center; pointer-events: none; opacity: 0; transition: opacity .4s; text-shadow: 0 0 3px rgba(0,0,0,.55), 0 2px 18px rgba(0,0,0,.85); }
   #intro.show { opacity: 1; }
   #intro-name { font: 900 clamp(40px, 11vw, 64px)/.95 var(--sans); font-stretch: 78%; text-transform: uppercase; }
   #intro-place { font: 13px/1.3 var(--mono); margin-top: 8px; opacity: .9; }
@@ -135,6 +136,13 @@
   @keyframes creep { to { transform: scaleX(.18); } }
   #boot .st { font: 11px/1.3 var(--mono); color: rgba(15,16,18,.66); letter-spacing: .04em; text-transform: uppercase; min-height: 1.3em; }
   #boot .ovl { position: absolute; }
+  .elist { list-style: none; margin: 14px 0 4px; padding: 12px 0 0; border-top: 1px solid var(--line); display: grid; gap: 7px; }
+  .elist li { display: grid; grid-template-columns: 1fr auto 52px; gap: 10px; align-items: baseline; font: 15px/1.2 var(--sans); }
+  .elist b { font-weight: 700; } .elist span { font: 13px/1 var(--mono); color: var(--dim); } .elist .st { color: var(--amber); letter-spacing: 1px; text-align: right; } .elist .st i { font-style: normal; color: rgba(255,255,255,.22); }
+  #science .btns { position: sticky; bottom: -18px; margin: 0 -22px -18px; padding: 12px 22px 18px; background: linear-gradient(rgba(14,15,17,0), var(--glass) 30%); }
+  .mk.left .lbl { left: auto; right: 38px; text-align: right; }
+  @media (max-height: 600px) and (orientation: portrait) { .brand .tag { display: none; } }
+  @media (orientation: landscape) and (max-height: 520px) { #hint { bottom: auto; top: calc(84px + var(--st)); } #intro { top: 30vh; } }
 </style>
 </head>
 <body>
@@ -209,12 +217,12 @@
 
 <section id="end" class="ui">
   <div class="panel">
-    <h2 class="rule">Patient saved</h2>
+    <h2 class="rule">Four for four</h2>
     <div class="big" id="end-time"></div>
     <span class="stars" id="end-stars"></span>
     <div class="small" id="end-sum"></div>
     <div class="small" id="end-best"></div>
-    <p class="fact">In a large-vessel stroke the brain loses about 1.9 million neurons for every minute without treatment (Saver, <i>Stroke</i>, 2006). Speed matters in real life too.</p>
+    <ol class="elist" id="end-list"></ol>
     <div class="btns"><button id="again" class="btn">Play again</button><button id="share" class="btn alt">Share</button><button id="end-menu" class="btn alt">Menu</button></div>
   </div>
 </section>

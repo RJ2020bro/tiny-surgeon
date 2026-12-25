@@ -653,7 +653,7 @@ function physics(h) {
   // clot face
   if (L.clot && state.hp > 0) {
     const face = L.clot.s - CLOT_GAP;
-    if (ns > face) { ns = face; if (state.phase !== 'drill' && playing) { state.phase = 'drill'; $('clot-hp').classList.add('show'); hint('Hold Fold and let go to hit the clot. Catch every piece that breaks off.', 5); } }
+    if (ns > face) { ns = face; if (state.phase !== 'drill' && playing) { state.phase = 'drill'; $('clot-hp').classList.add('show'); hint('Hold Drill, then let go to hit the clot. Catch every piece that breaks off.', 5); } }
   }
   if (playing && state.phase === 'drill' && state.hp > 0 && ns >= L.clot.s - CLOT_GAP - 0.05) state.hp -= h * 4;
   state.blocked -= h;
@@ -1064,6 +1064,7 @@ function nextStage() {
   $('end-time').textContent = `${tot.toFixed(1)} s`;
   $('end-stars').innerHTML = starRow(st, LEVELS.length * 3);
   $('end-sum').textContent = `${st} of ${LEVELS.length * 3} stars`;
+  $('end-list').innerHTML = LEVELS.map((lv, i) => { const r = state.run[i]; return `<li><b>${lv.name}</b><span>${r ? r.t.toFixed(1) + ' s' : '–'}</span><span class="st">${r ? '★'.repeat(r.stars) + '<i>' + '★'.repeat(3 - r.stars) + '</i>' : ''}</span></li>`; }).join('');
   $('end-best').textContent = prev && prev < tot ? `Best run ${prev.toFixed(1)} s` : 'New best run';
   state.shareText = `I did four micro-surgeries in Tiny Surgeon in ${tot.toFixed(1)} s with ${st}/${LEVELS.length * 3} stars.`;
   loadLevel(3, true); state.restored = true; state.hp = 0; clotMat.userData.uDissolve.value = 1.05;
@@ -1072,7 +1073,8 @@ function nextStage() {
   $('best').textContent = `Best run ${Save.data.bestRun.toFixed(1)} s`;
 }
 function renderMap() {
-  const pts = drawAngio($('angio'));
+  const brand = document.querySelector('#title .brand').getBoundingClientRect(), dock = document.querySelector('#title .dock').getBoundingClientRect();
+  const pts = drawAngio($('angio'), { top: brand.bottom + 14, bot: dock.top - 8 });
   const box = $('markers'); box.innerHTML = '';
   let nextShown = false;
   LEVELS.forEach((lv, i) => {
@@ -1089,6 +1091,14 @@ function renderMap() {
     el.addEventListener('click', () => { state.chain = false; Audio.start(); startLevel(i); });
     box.appendChild(el);
   });
+  // labels sit right of their dot; when two dots are close vertically, flip the upper label to the left
+  const els = [...box.children];
+  for (let i = 0; i < els.length; i++) for (let j = 0; j < els.length; j++) {
+    if (i === j) continue;
+    const dy = pts[j][1] - pts[i][1];
+    if (dy > 0 && dy < 46 && Math.abs(pts[j][0] - pts[i][0]) < 120) els[i].classList.add('left');
+  }
+  for (const el of els) { const r = el.querySelector('.lbl').getBoundingClientRect(); if (r.right > innerWidth - 6) el.classList.add('left'); }
   const done = LEVELS.every((_, i) => Save.best(i));
   $('play').textContent = done ? 'All four again' : Save.best(0) ? 'All four in a row' : 'Begin';
 }
@@ -1199,6 +1209,7 @@ function resize() {
   radar.width = radar.height = 92 * k;
 }
 addEventListener('resize', () => { resize(); if (titleOn) renderMap(); });
+if (document.fonts) document.fonts.ready.then(() => { if (titleOn) renderMap(); });
 
 let titleSince = 0;
 let last = performance.now(), acc = 0, frames = 0, fpsAcc = 0, slow = 0;

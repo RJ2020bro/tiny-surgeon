@@ -13,7 +13,7 @@ const wind = (n, len, amp, seed) => {
 // look: wall/lesion colours are linear RGB multipliers on the cell texture; the rest are hex colours.
 export const LEVELS = [
   {
-    id: 'biopsy', op: 'biopsy', name: 'Biopsy', place: 'Colon · three polyps to sample', action: 'GRAB',
+    id: 'biopsy', op: 'biopsy', name: 'Biopsy', place: 'Colon · 3 polyps', action: 'GRAB',
     points: wind(10, 52, 1.8, 0.4), R: 1.25, umax: 3.2, thrust: 2.6, pulse: 'peri', fog: 0.06,
     folds: { period: 3.4, depth: 0.15 },
     look: { wall: [0.85, 0.44, 0.37], lesion: [0.5, 0.08, 0.13], done: [1.0, 0.72, 0.62], fog: 0x260c08, bg: 0x0e0504, sky: 0xd07a66, ground: 0x2e0c08, fill: 0xffa488, rbc: false, skin: 'mucosa', tex: 1, bumpy: 0.5 },
@@ -30,7 +30,7 @@ export const LEVELS = [
     ],
   },
   {
-    id: 'deliver', op: 'deliver', name: 'Drug drop', place: 'Liver artery · four tumors', action: 'RELEASE', ammo: 8,
+    id: 'deliver', op: 'deliver', name: 'Drug drop', place: 'Liver · 4 tumors', action: 'RELEASE', ammo: 8,
     points: wind(11, 56, 1.4, 2.1), R: 1.05, umax: 2.6, thrust: 2.8, pulse: 'heart', beat: 1.0, fog: 0.075,
     look: { wall: [0.42, 0.085, 0.06], lesion: [0.55, 0.36, 0.5], done: [0.25, 0.95, 0.78], fog: 0x1a0302, bg: 0x0b0101, sky: 0x8a2418, ground: 0x2a0504, fill: 0xff7a5c, rbc: true },
     plaques: [
@@ -47,7 +47,7 @@ export const LEVELS = [
     ],
   },
   {
-    id: 'canal', op: 'scrub', name: 'Root canal', place: 'Lower molar · infected root', action: 'SPIN',
+    id: 'canal', op: 'scrub', name: 'Root canal', place: 'Molar · infected root', action: 'SPIN',
     points: wind(9, 40, 2.2, 4.2), R: 0.6, umax: 0.35, thrust: 2.0, pulse: 'none', base: 1, fog: 0.07,
     sten: { s0: 30, len: 20, r: 0.36, ramp: 10 },
     look: { wall: [0.74, 0.62, 0.46], lesion: [0.42, 0.5, 0.12], done: [0.74, 0.62, 0.46], fog: 0x15110a, bg: 0x070503, sky: 0xf0dcc0, ground: 0x30261a, fill: 0xffe6c4, rbc: false, skin: 'dentin', tex: 1, bumpy: 0.5 },
@@ -65,7 +65,7 @@ export const LEVELS = [
     ],
   },
   {
-    id: 'clot', op: 'clot', name: 'The clot', place: 'Brain artery · stroke', action: 'DRILL',
+    id: 'clot', op: 'clot', name: 'The clot', place: 'Brain · stroke clot', action: 'DRILL',
     points: wind(8, 40, 1.0, 5.6), R: 0.78, umax: 1.4, thrust: 2.8, pulse: 'heart', beat: 1.0, fog: 0.09,
     look: { wall: [0.42, 0.085, 0.06], lesion: [0.8, 0.55, 0.22], done: [0.8, 0.55, 0.22], fog: 0x1a0302, bg: 0x0b0101, sky: 0x8a2418, ground: 0x2a0504, fill: 0xff7a5c, rbc: true },
     plaques: [{ s: 10, a: 1.0, h: 0.3, w: 1.4 }, { s: 19, a: 4.0, h: 0.32, w: 1.4 }],

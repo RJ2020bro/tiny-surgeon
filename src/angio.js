@@ -8,18 +8,24 @@ export const ROUTE = [
   [0.40, 0.95], [0.41, 0.86], [0.43, 0.76], [0.47, 0.66], [0.49, 0.58], [0.51, 0.52], // leg -> femoral -> iliac -> vena cava -> heart
   [0.50, 0.47], [0.47, 0.43], [0.455, 0.38], [0.45, 0.33], [0.44, 0.27], // arch -> common carotid -> internal carotid -> MCA
 ];
-export const STAGE_AT = [[0.37, 0.635], [0.41, 0.515], [0.455, 0.338], [0.43, 0.26]]; // colon, liver, molar, brain
+export const STAGE_AT = [[0.37, 0.635], [0.41, 0.515], [0.47, 0.352], [0.43, 0.255]]; // colon, liver, molar, brain
 const COLON = [[0.37, 0.71], [0.36, 0.63], [0.365, 0.56], [0.39, 0.545], [0.45, 0.565], [0.52, 0.572], [0.6, 0.55], [0.635, 0.545], [0.645, 0.6], [0.635, 0.68], [0.59, 0.72], [0.54, 0.71], [0.505, 0.745]];
 
-function box(W, H) {
-  // portrait: body fills height; landscape: body column sits right of centre
-  // leave the top for the title and the bottom for the buttons; map the body's y 0.2..0.98 into that band
+function box(W, H, band) {
+  // portrait: the body fills the gap between the title text and the buttons (measured from the page, so the
+  // vessel tree never runs under the text); landscape: the body column sits right of centre
+  if (band && W <= H) {
+    const y0 = 0.05, y1 = 0.975, bh0 = (band.bot - band.top) / (y1 - y0);
+    const bw = Math.min(W * 0.95, bh0 * 0.8), bh = bw / 0.8;
+    const top = band.top + ((band.bot - band.top) - bh * (y1 - y0)) * 0.5;
+    return { ox: (W - bw) / 2 - bw * 0.04, oy: top - y0 * bh, bw, bh };
+  }
   const top = W > H ? H * 0.2 : H * 0.36, bot = W > H ? H * 0.9 : H * 0.85;
   const bh = (bot - top) / 0.78, bw = Math.min(W * 0.95, bh * 0.8);
   const ox = W > H ? W * 0.64 - bw / 2 : (W - bw) / 2 - bw * 0.04;
   return { ox, oy: top - 0.2 * bh, bw, bh };
 }
-export function mapPoint(W, H, p) { const b = box(W, H); return [b.ox + p[0] * b.bw, b.oy + p[1] * b.bh]; }
+export function mapPoint(W, H, p, band) { const b = box(W, H, band); return [b.ox + p[0] * b.bw, b.oy + p[1] * b.bh]; }
 
 function vessel(ctx, pts, w0, w1) {
   // Catmull-Rom through the points, stroked in short tapering pieces so curves stay smooth
@@ -68,12 +74,12 @@ function drawVessels(ctx, P, U, s, pass) {
   tree([0.51, 0.55], 0.4, 0.07, 0.008, 4); tree([0.48, 0.6], 2.6, 0.07, 0.008, 4); tree([0.5, 0.64], 0.2, 0.06, 0.007, 4);
 }
 
-export function drawAngio(canvas) {
+export function drawAngio(canvas, band) {
   const W = canvas.clientWidth, H = canvas.clientHeight, k = Math.min(2, devicePixelRatio || 1);
   canvas.width = Math.round(W * k); canvas.height = Math.round(H * k);
   const ctx = canvas.getContext('2d');
   ctx.setTransform(k, 0, 0, k, 0, 0);
-  const b = box(W, H), P = (p) => [b.ox + p[0] * b.bw, b.oy + p[1] * b.bh], U = b.bw; // U = body width unit
+  const b = box(W, H, band), P = (p) => [b.ox + p[0] * b.bw, b.oy + p[1] * b.bh], U = b.bw; // U = body width unit
   // film
   const g = ctx.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.45, Math.max(W, H) * 0.75);
   g.addColorStop(0, '#c4c2bb'); g.addColorStop(0.6, '#a9a7a0'); g.addColorStop(1, '#6f6e69');
