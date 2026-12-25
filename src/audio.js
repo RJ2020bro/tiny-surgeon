@@ -77,10 +77,10 @@ function schedule() {
   }
 }
 
-// Recorded music (public domain, from the FreePD library via SoundSafari/CC0-1.0-Music; see CREDITS.md).
+// Recorded music: Bach's Goldberg Variations played by Kimiko Ishizaka (The Open Goldberg Variations, CC0; see CREDITS.md).
 // Loaded only when a stage starts, so boot stays light. Two <audio> elements cross-fade through Web Audio gains
 // (iOS ignores element.volume). The sequencer above is only a fallback if a file fails to load.
-const TRACKS = ['deep-tones', 'meditating-beat', 'aquarium', 'experimental-test-subject', 'driving-concern', 'drop-point'];
+const TRACKS = ['goldberg-aria', 'goldberg-var01', 'goldberg-var05', 'goldberg-var14', 'goldberg-var26', 'goldberg-var29'];
 const decks = []; let deckOn = 0, curTrack = -1, useSeq = false;
 function deck(i) {
   if (decks[i]) return decks[i];

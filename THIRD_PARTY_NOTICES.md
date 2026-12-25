@@ -10,4 +10,4 @@ game.js bundles **three.js** (r170), MIT License, Copyright © 2010-2024 three.j
 
 ## Music
 
-Public domain tracks by Kevin MacLeod and Bryan Teoh via FreePD.com. See CREDITS.md.
+Bach, Goldberg Variations, performed by Kimiko Ishizaka (The Open Goldberg Variations), CC0. See CREDITS.md.

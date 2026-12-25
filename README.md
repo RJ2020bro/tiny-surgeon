@@ -40,7 +40,7 @@ Other real microrobot work mentioned in the Science screen: Ahmed et al., *Natur
 
 The look comes from the cath lab: grey X-ray film, near-black glass, one amber signal colour. Inspiration from real games, not copied: Mini Metro (one clear list, one accent colour, nothing extra on screen), Dead Space (status shown on the robots and the world instead of in big panels), and Thumper and Rez (the music is locked to the game's rhythm). Headings use Big Shoulders Display, body text Atkinson Hyperlegible (made by the Braille Institute for readability), numbers Spline Sans Mono. All fonts are bundled, so nothing loads from Google.
 
-Music is recorded tracks by real composers (Kevin MacLeod, Bryan Teoh), public domain via FreePD, one per stage; see CREDITS.md. They load only when a stage starts. A small heartbeat-locked sequencer (plucked string, sub bass, ticks) takes over if a file can't load.
+Music is Bach's Goldberg Variations played by pianist Kimiko Ishizaka (The Open Goldberg Variations, released CC0): the Aria on the menu and a different fast variation for each stage, precise and driving like the job. See CREDITS.md. Tracks load only when a stage starts. A small heartbeat-locked sequencer takes over if a file can't load.
 
 ## Performance
 
