@@ -6,9 +6,9 @@ import * as THREE from 'three';
 export const FINISHES = [
   { id: 'copper', name: 'Copper', need: 0, color: 0x6a5a50, metal: 0.8, rough: 0.3, irid: 0.7, coil: 0xb87333 },
   { id: 'pearl', name: 'Pearl', need: 4, color: 0xd8d2c8, metal: 0.15, rough: 0.25, irid: 1.0, coil: 0xc9c2b4 },
-  { id: 'carbon', name: 'Carbon', need: 7, color: 0x24262a, metal: 0.55, rough: 0.38, irid: 0.25, coil: 0x5ad1ff },
-  { id: 'gold', name: 'Gold', need: 10, color: 0xc89a3c, metal: 1.0, rough: 0.22, irid: 0.2, coil: 0xf2d27a },
-  { id: 'prism', name: 'Prism', need: 12, color: 0x9aa4b4, metal: 0.9, rough: 0.12, irid: 1.0, coil: 0xff6ad5 },
+  { id: 'carbon', name: 'Carbon', need: 8, color: 0x24262a, metal: 0.55, rough: 0.38, irid: 0.25, coil: 0x5ad1ff },
+  { id: 'gold', name: 'Gold', need: 12, color: 0xc89a3c, metal: 1.0, rough: 0.22, irid: 0.2, coil: 0xf2d27a },
+  { id: 'prism', name: 'Prism', need: 15, color: 0x9aa4b4, metal: 0.9, rough: 0.12, irid: 1.0, coil: 0xff6ad5 },
 ];
 export function makeKresling(envMap, opts = {}) {
   const n = 6, stories = 4, R = 0.094;
@@ -91,4 +91,25 @@ export function makeKresling(envMap, opts = {}) {
   if (ghostMat) { for (const o of [core, lens, ring, rear, coil]) o.visible = false; }
   setFold(0, 0, 0);
   return { group, setFold, setFinish };
+}
+
+// Static Kresling shell for instanced swarms: one geometry shared by every robot, drawn in a single call.
+export function kreslingShellGeometry(R = 0.094, f = 0.15) {
+  const n = 6, stories = 4, h = 0.085 - 0.048 * f, tw = 0.52 + 0.42 * f;
+  const ring = (i) => { const z = i * h - (stories * h) / 2, out = []; for (let k = 0; k < n; k++) { const a = i * tw + (k / n) * Math.PI * 2; out.push([Math.cos(a) * R, Math.sin(a) * R, z]); } return out; };
+  const pos = [], col = [];
+  for (let i = 0; i < stories; i++) {
+    const A = ring(i), B = ring(i + 1);
+    for (let k = 0; k < n; k++) {
+      const a = A[k], b = A[(k + 1) % n], c = B[k], d = B[(k + 1) % n];
+      pos.push(...a, ...b, ...c, ...b, ...d, ...c);
+      for (let q = 0; q < 3; q++) col.push(1, 1, 1); for (let q = 0; q < 3; q++) col.push(0.62, 0.62, 0.62);
+    }
+  }
+  // end caps: a bright lens at the front, a dark plate at the back
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return { shell: g, half: (stories * h) / 2 };
 }

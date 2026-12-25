@@ -11,13 +11,13 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..900&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..900&family=Spline+Sans+Mono:wght@400;600&display=swap">
 <style>
   /* Look: a cath-lab. The menus are an X-ray angiogram and the panels are procedure-monitor readouts:
      grey film, near-black glass, white hairlines, one amber signal colour. Archivo for words, Plex Mono for numbers. */
   :root { --film: #b9b7b0; --ink: #0f1012; --glass: rgba(14,15,17,.94); --line: rgba(255,255,255,.16); --txt: #eceae4; --dim: #a19f98; --amber: #f2a900; --red: #d8352a;
     --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); --sr: env(safe-area-inset-right, 0px); --sl: env(safe-area-inset-left, 0px);
-    --sans: "Archivo", -apple-system, "Segoe UI", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+    --sans: "Archivo", -apple-system, "Segoe UI", system-ui, sans-serif; --mono: "Spline Sans Mono", ui-monospace, Menlo, monospace; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #070606; overflow: hidden; color: var(--txt); font: 16px/1.45 var(--sans); -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; }
   canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
@@ -76,7 +76,7 @@
   .setg { display: grid; gap: 16px; margin: 14px 0; }
   .setg label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 600; }
   .setg input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--amber); }
-  .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin-top: 8px; }
   .seg button { box-shadow: inset 0 0 0 1px var(--line); padding: 10px 4px; font-size: 14px; min-height: 44px; font-weight: 600; border-radius: 2px; }
   .seg button.on { background: var(--txt); color: var(--ink); }
   .notes { padding-left: 18px; font-size: 15px; color: #d8d5cd; } .notes li { margin: 9px 0; } .notes b { color: var(--txt); } a { color: var(--amber); }
@@ -169,6 +169,54 @@
   #tut i { position: absolute; left: 50%; top: 0; width: 38px; height: 38px; margin-left: -19px; border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 0 0 8px rgba(255,255,255,.18); animation: thumb 1.8s ease-in-out infinite; }
   @keyframes thumb { 0%, 100% { transform: translateX(-60px); } 50% { transform: translateX(60px); } }
   @media (prefers-reduced-motion: reduce) { #pop.show { animation: none; opacity: 1; transform: translate(-50%, 0); } #tut i { animation: none; } }
+  /* ===== 3.0: clean title, swarm HUD ===== */
+  #angio { opacity: .5; }
+  .twrap { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; padding: calc(18px + var(--st)) calc(16px + var(--sr)) calc(14px + var(--sb)) calc(16px + var(--sl)); max-width: 560px; margin: 0 auto; box-sizing: border-box; }
+  #title .brand { position: static; max-width: none; }
+  #title h1 { font-size: clamp(36px, 12vw, 66px); line-height: .9; }
+  #title .tag { display: block; margin-top: 8px; font: 500 15px/1.35 var(--sans); max-width: 34ch; color: #1d1e21; }
+  .stages { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px;  }
+  .stages > :first-child { margin-top: auto; } .stages > :last-child { margin-bottom: auto; }
+  @media (max-height: 620px) and (orientation: portrait) { #title .tag { display: none; } .srow { min-height: 44px; padding: 6px 10px 6px 8px; } .srow i { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .twrap { gap: 10px; } }
+  .srow { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px 9px 10px; min-height: 54px; background: rgba(214,212,205,.95); color: var(--ink); text-align: left; border-radius: 3px; box-shadow: 0 1px 0 rgba(15,16,18,.2); }
+  .srow .nm { min-width: 0; }
+  .srow .n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: #e9e7e1; font: 600 13px/1 var(--mono); }
+  .srow b { display: block; font: 800 17px/1.1 var(--sans); font-stretch: 85%; }
+  .srow i { display: block; font: 12px/1.3 var(--sans); font-style: normal; color: #3a3b3f; margin-top: 2px; }
+  .srow .sr { font: 600 13px/1 var(--mono); color: #8a5a00; letter-spacing: 1px; } .srow .sr em { font-style: normal; color: rgba(15,16,18,.25); }
+  .srow.next { box-shadow: inset 4px 0 0 var(--amber), 0 1px 0 rgba(15,16,18,.2); } .srow.next .n { background: var(--amber); color: var(--ink); }
+  .srow.locked { background: rgba(200,198,191,.9); } .srow.locked b, .srow.locked i { color: #5d5e62; } .srow.locked .n { background: transparent; color: #5d5e62; box-shadow: inset 0 0 0 2px #5d5e62; }
+  #title .dock { position: static; padding: 0; background: none; flex-wrap: nowrap; gap: 8px; }
+  #title .go { flex: 1; margin: 0; text-align: center; font-size: 19px; min-height: 56px; }
+  .daily { flex: 0 0 auto; background: rgba(214,212,205,.95); }
+  .links { display: flex; gap: 22px; justify-content: flex-start; flex-basis: auto; }
+  .links button { font: 600 15px/1 var(--sans); color: var(--ink); padding: 12px 0; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+  @media (orientation: landscape) and (max-height: 520px) { .twrap { max-width: none; display: grid; grid-template-columns: 1fr 1.2fr; grid-template-rows: auto 1fr auto; column-gap: 20px; }
+    .brand { grid-column: 1; } .stages { grid-column: 2; grid-row: 1 / 4; } .dock { grid-column: 1; grid-row: 2; align-self: end; } .links { grid-column: 1; grid-row: 3; } #title .tag { display: none; } }
+  #stage-chip { font: 600 12px/1 var(--mono); color: var(--txt); opacity: 1; white-space: nowrap; }
+  #swarm-dots { position: absolute; top: calc(56px + var(--st)); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+  #swarm-dots i { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.45); }
+  #swarm-dots i.on { background: #f3ece0; box-shadow: 0 0 6px rgba(255,220,180,.6); }
+  #fps { position: absolute; left: calc(14px + var(--sl)); top: calc(78px + var(--st)); font: 11px/1 var(--mono); color: #cfe; display: none; text-shadow: 0 1px 3px #000; } #fps.show { display: block; }
+  #forms { position: absolute; right: calc(14px + var(--sr)); bottom: calc(18px + var(--sb)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+  body.lefty #forms { right: auto; left: calc(14px + var(--sl)); }
+  #hud.show #forms { pointer-events: auto; }
+  .fm { width: 74px; height: 74px; border-radius: 50%; background: rgba(14,15,17,.82); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.28); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--txt); touch-action: none; }
+  .fm svg { width: 30px; height: 30px; fill: currentColor; } .fm span { font: 700 11px/1 var(--sans); letter-spacing: .03em; }
+  .fm.on { background: #f3ece0; color: var(--ink); box-shadow: 0 0 0 3px rgba(243,236,224,.35); }
+  .fm.want { box-shadow: 0 0 0 3px var(--amber); animation: cue .8s ease-in-out infinite; } .fm.want:not(.on) { color: var(--amber); }
+  #coach { position: absolute; right: calc(100px + var(--sr)); bottom: calc(110px + var(--sb)); max-width: min(60vw, 280px); background: var(--amber); color: var(--ink); font: 700 15px/1.3 var(--sans); padding: 10px 13px; border-radius: 3px; opacity: 0; transform: translateX(8px); transition: opacity .25s, transform .25s; pointer-events: none; }
+  #coach::after { content: ""; position: absolute; right: -8px; bottom: 16px; border: 8px solid transparent; border-right: 0; border-left-color: var(--amber); }
+  body.lefty #coach { right: auto; left: calc(100px + var(--sl)); } body.lefty #coach::after { right: auto; left: -8px; border-left: 0; border-right: 8px solid var(--amber); border-left-color: transparent; }
+  #coach.show { opacity: 1; transform: none; }
+  #hint { bottom: calc(24px + var(--sb)); left: calc(14px + var(--sl)); transform: translate(0, 6px); width: auto; right: calc(100px + var(--sr)); max-width: 420px; }
+  #hint.show { transform: none; } body.lefty #hint { left: calc(100px + var(--sl)); right: calc(14px + var(--sr)); }
+  #pop { top: 26%; font-size: clamp(22px, 7vw, 34px); white-space: normal; text-align: center; width: 90vw; }
+  #tut { bottom: auto; top: 58%; }
+  .of { font: 600 15px/1.2 var(--sans); color: var(--dim); align-self: flex-end; padding-bottom: 10px; }
+  .panel h3 { font: 700 13px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--amber); margin: 16px 0 4px; }
+  .sg { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .sg > span { font-size: 15px; }
 </style>
 </head>
 <body>
@@ -195,64 +243,54 @@
 
 <section id="title" class="show">
   <canvas id="angio"></canvas>
-  <div class="ovl tl">DSA · LAO 20° CRA 10°<br>15 f/s · contrast 8 ml</div>
-  <div class="ovl tr">PATIENT 0417<br>FOUR PROCEDURES</div>
-  <div class="brand">
-    <h1>Tiny<br>Surgeon</h1>
-    <div class="tag">One origami robot, smaller than a grain of rice. Four operations from the inside.</div>
-  </div>
-  <div id="markers"></div>
-  <div class="dock">
-    <button id="play" class="go">Begin</button>
-    <button id="daily" class="daily"><b>Daily</b><span></span></button>
-    <div class="links"><button id="garage-open" class="txt">Robot</button><button id="sci-open" class="txt">Science</button><button id="settings-open" class="txt">Settings</button></div>
-    <div id="best"></div>
+  <div class="twrap">
+    <header class="brand"><h1>Tiny Surgeon</h1><p class="tag">Guide a swarm of origami robots through the body. Change formation to get past what's in the way.</p></header>
+    <div id="stages" class="stages"></div>
+    <div class="dock"><button id="play" class="go">Start</button><button id="daily" class="daily"><b>Daily</b><span></span></button></div>
+    <nav class="links"><button id="garage-open">Robots</button><button id="sci-open">Science</button><button id="settings-open">Settings</button></nav>
   </div>
 </section>
 
 <section id="hud">
   <div class="top">
-    <div id="timer" class="chip">0.0</div>
+    <div id="stage-chip"></div>
     <div class="bar"><div id="bar-fill"></div></div>
     <button id="pause" aria-label="Pause"></button>
   </div>
-  <div class="sub">
-    <div id="stage-chip" class="chip"></div>
-    <canvas id="ecg"></canvas>
-    <div id="clot-hp"><div class="bar"><div id="clot-fill"></div></div><div id="caught"></div></div>
-  </div>
-  <canvas id="radar" aria-label="Vessel cross-section"></canvas>
-  <div id="flowtag">PUSHED BACK</div>
-  <div id="lane"></div>
+  <div id="swarm-dots" aria-label="Robots in the swarm"></div>
+  <div id="fps"></div>
   <div id="hint"></div>
-  <button id="fold" aria-label="Fold"><span>FOLD</span></button>
-  <div id="ghosttag"></div>
   <div id="pop" aria-live="polite"></div>
-  <div id="tut"><i></i><span>Drag anywhere to steer</span></div>
+  <div id="coach"><span id="coach-text"></span></div>
+  <div id="forms">
+    <button class="fm" data-f="swim" aria-label="Swim formation"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="4"/><circle cx="29" cy="17" r="4"/><circle cx="24" cy="28" r="4"/><circle cx="13" cy="27" r="4"/><circle cx="12" cy="15" r="4"/><circle cx="21" cy="10" r="4"/></svg><span>Swim</span></button>
+    <button class="fm" data-f="stream" aria-label="Stream formation"><svg viewBox="0 0 40 40"><circle cx="20" cy="6" r="3.6"/><circle cx="20" cy="15" r="3.6"/><circle cx="20" cy="24" r="3.6"/><circle cx="20" cy="33" r="3.6"/></svg><span>Stream</span></button>
+    <button class="fm" data-f="scaffold" aria-label="Scaffold formation"><svg viewBox="0 0 40 40"><circle cx="20" cy="5" r="3.6"/><circle cx="33" cy="12.5" r="3.6"/><circle cx="33" cy="27.5" r="3.6"/><circle cx="20" cy="35" r="3.6"/><circle cx="7" cy="27.5" r="3.6"/><circle cx="7" cy="12.5" r="3.6"/></svg><span>Scaffold</span></button>
+  </div>
+  <div id="tut"><i></i><span>Drag anywhere to steer the swarm</span></div>
 </section>
-<div id="pad"><div id="knob"></div></div>
 <div id="intro"><div id="intro-name"></div><div id="intro-place"></div></div>
 
 <section id="card" class="ui">
   <div class="panel">
     <div id="card-kicker" class="kicker"></div>
     <h2 id="card-title" class="rule"></h2>
-    <div class="row"><div class="big" id="card-time"></div><span class="stars" id="card-stars"></span></div>
+    <div class="row"><div class="big" id="card-big"></div><div class="of" id="card-of"></div></div>
+    <span class="stars" id="card-stars"></span>
     <div class="small" id="card-best"></div>
     <div class="small" id="card-extra"></div>
-    <p class="fact" id="card-fact"></p>
     <div class="unlock" id="card-unlock"></div>
-    <div class="btns"><button id="card-next" class="btn">Next stage</button><button id="card-retry" class="btn alt">Retry</button></div>
+    <div class="btns"><button id="card-next" class="btn">Next stage</button><button id="card-retry" class="btn alt">Retry</button><button id="card-menu" class="btn alt">Menu</button></div>
   </div>
 </section>
 
 <section id="end" class="ui">
   <div class="panel">
-    <h2 class="rule">Four for four</h2>
-    <div class="big" id="end-time"></div>
+    <div class="kicker">All five stages</div>
+    <h2 class="rule">Run complete</h2>
+    <div class="row"><div class="big" id="end-big"></div><div class="of">payloads delivered</div></div>
     <span class="stars" id="end-stars"></span>
     <div class="small" id="end-sum"></div>
-    <div class="small" id="end-best"></div>
     <ol class="elist" id="end-list"></ol>
     <div class="btns"><button id="again" class="btn">Play again</button><button id="share" class="btn alt">Share</button><button id="end-menu" class="btn alt">Menu</button></div>
   </div>
@@ -261,14 +299,20 @@
 <section id="science" class="ui">
   <div class="panel">
     <h2 class="rule">The science</h2>
+    <h3>From the Kresling swarm research</h3>
     <ul class="notes">
-      <li><b>Biopsy.</b> Johns Hopkins engineers took tissue samples from a pig's colon with hundreds of untethered star-shaped microgrippers that close on their own at body temperature (<a href="https://hub.jhu.edu/2013/04/24/micro-grippers-biopsy/" target="_blank" rel="noopener">Gultepe et al., Gastroenterology, 2013</a>). The gut squeezes in waves called peristalsis.</li>
-      <li><b>Drug drop.</b> Teams at Polytechnique Montréal and CHUM steered drug-loaded magnetic microrobots into chosen branches of the liver's arteries using an MRI scanner, aiming at tumors (<a href="https://www.sciencedaily.com/releases/2024/02/240214150305.htm" target="_blank" rel="noopener">Science Robotics, 2024</a>). The heartbeat sends a surge every second, and blood moves fastest in the middle.</li>
-      <li><b>Root canal.</b> Penn researchers used magnetic iron-oxide robots to break up bacterial biofilm and scrub it from the inside of a tooth's root canal (<a href="https://www.grasp.upenn.edu/news/army-microrobots-can-wipe-out-dental-plaque/" target="_blank" rel="noopener">Hwang et al., Science Robotics, 2019</a>).</li>
-      <li><b>The clot.</b> Groups are testing magnetic robots that spin against stroke clots to break them up (<a href="https://www.nsf.gov/eng/updates/blood-clot-busting-microrobots" target="_blank" rel="noopener">NSF</a>). Swarms have even rolled upstream along vessel walls, where flow is slowest (<a href="https://www.nature.com/articles/s42256-020-00275-x" target="_blank" rel="noopener">Ahmed et al., 2021</a>).</li>
-      <li><b>Kresling origami.</b> The robot is a twisted, folded tube that shortens when compressed and snaps between stable shapes, so it can grip, spin and store energy like a spring.</li>
+      <li><b>Soft robots that can turn stiff.</b> The robots are based on a bioresorbable Kresling origami unit: a twisted, folded tube of silk fibroin with a liquid core. In computer simulation, the liquid core made the unit about 17 times stiffer when its ends were held. No physical robot has been built or tested yet.</li>
+      <li><b>Two swarm modes.</b> The research design has a "moving" mode, soft and spread out, and a "scaffold" mode, where the units form a ring that supports a collapsing artery. In the game these are Swim and Scaffold.</li>
     </ul>
-    <p class="small">Sizes and speeds are scaled so the game is playable. The robot and red blood cells are drawn far larger than life.</p>
+    <h3>Made up for the game</h3>
+    <ul class="notes">
+      <li>Stream (single file), robots you pick up along the way, the payload rings, and every speed and size. Robots and blood cells are drawn far larger than life.</li>
+    </ul>
+    <h3>Other real microrobot work</h3>
+    <ul class="notes">
+      <li>A magnetic microrobot swarm rolled upstream along vessel walls, where blood is slowest (<a href="https://www.nature.com/articles/s42256-020-00275-x" target="_blank" rel="noopener">Ahmed et al., Nature Machine Intelligence, 2021</a>).</li>
+      <li>Drug-carrying magnetic microrobots were steered into chosen branches of liver arteries with an MRI scanner (<a href="https://www.sciencedaily.com/releases/2024/02/240214150305.htm" target="_blank" rel="noopener">Polytechnique Montréal and CHUM, Science Robotics, 2024</a>).</li>
+    </ul>
     <div class="btns"><button id="sci-close" class="btn">Back</button></div>
   </div>
 </section>
@@ -277,7 +321,7 @@
   <div class="panel">
     <div class="kicker" id="garage-stars"></div>
     <h2 class="rule">Robot finish</h2>
-    <p class="small">Earn stars on the four stages to unlock new shells.</p>
+    <p class="small">Earn stars to unlock new shells for the whole swarm.</p>
     <div id="swatches"></div>
     <div class="btns"><button id="garage-close" class="btn">Done</button></div>
   </div>
@@ -287,19 +331,22 @@
   <div class="panel">
     <h2 class="rule">Settings</h2>
     <div class="setg">
-      <label>Sound <input type="checkbox" id="set-sound"></label>
-      <label>Camera shake and zoom <input type="checkbox" id="set-motion"></label>
-      <label>Race your best run (ghost) <input type="checkbox" id="set-ghost"></label>
-      <div>Graphics
-        <div class="seg" id="set-gfx"><button data-v="auto">Auto</button><button data-v="full">High</button><button data-v="phone">Balanced</button><button data-v="low">Battery</button></div>
-      </div>
+      <div class="sg"><span>Difficulty</span><div class="seg" id="set-difficulty"><button data-v="relaxed">Relaxed</button><button data-v="normal">Normal</button><button data-v="hard">Hard</button></div></div>
+      <div class="sg"><span>Steering</span><div class="seg" id="set-sens"><button data-v="low">Gentle</button><button data-v="normal">Normal</button><button data-v="high">Quick</button></div></div>
+      <div class="sg"><span>Formation buttons</span><div class="seg" id="set-hand"><button data-v="right">Right</button><button data-v="left">Left</button></div></div>
+      <div class="sg"><span>Graphics</span><div class="seg" id="set-gfx"><button data-v="auto">Auto</button><button data-v="high">Sharp</button><button data-v="battery">Battery</button></div></div>
+      <label>Sound effects <input type="checkbox" id="set-sound"></label>
+      <label>Music <input type="checkbox" id="set-music"></label>
+      <label>Camera shake <input type="checkbox" id="set-motion"></label>
+      <label>Tips when a new move is needed <input type="checkbox" id="set-coach"></label>
+      <label>Show frame rate <input type="checkbox" id="set-fps"></label>
     </div>
     <div class="btns"><button id="settings-close" class="btn">Done</button><button id="set-reset" class="btn alt">Clear progress</button></div>
   </div>
 </section>
 
 <section id="paused" class="ui">
-  <div class="panel"><h2 class="rule">Paused</h2><div class="btns"><button id="resume" class="btn">Resume</button><button id="quit" class="btn alt">Quit to menu</button></div></div>
+  <div class="panel"><h2 class="rule">Paused</h2><div class="btns"><button id="resume" class="btn">Resume</button><button id="restart" class="btn alt">Restart stage</button><button id="quit" class="btn alt">Menu</button></div></div>
 </section>
 
 <script src="game.js"></script>

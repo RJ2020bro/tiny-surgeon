@@ -1,53 +1,54 @@
 # Tiny Surgeon
 
-Pilot a magnetic origami microrobot through four operations inside the body. Each stage is a different surgery that real microrobots have been built and tested for. About five minutes in all. Built for phones first: one thumb to steer, one action button.
+Steer a swarm of origami microrobots through blood vessels. Dodge what's in the way, switch formation to get through, and deliver the payload. Five short stages, about four minutes in all. Built for phones first: drag anywhere to steer, three buttons to change formation.
 
 **Play:** https://rj2020bro.github.io/tiny-surgeon/
 
+## How it plays
+
+The swarm moves forward on its own. Drag anywhere on the screen to move it across the vessel; the drag works the same way every time, because the camera never rolls. Three formations:
+
+- **Swim**: a tight cluster. Your default.
+- **Stream**: single file, to fit through valve slits and narrowings.
+- **Scaffold**: the robots ring the wall and hold it open where an artery is collapsing. It also lets debris pass through the middle of the ring.
+
+Each hit costs at most one robot, and you can pick up spare robots on the way. Your score is how many robots reach the target.
+
 ## Stages
 
-1. **Biopsy (colon).** Peristaltic squeeze waves roll toward you. Touch each polyp and hold Grab to take a sample. Based on untethered microgripper biopsies (Gultepe et al., Gastroenterology, 2013).
-2. **Drug drop (liver artery).** Fire drug capsules at four tumors. The heartbeat surge and the fast core of the flow blow capsules back, so fire from near the wall between beats. Based on MRI-steered drug-carrying microrobots in liver arteries (Science Robotics, 2024).
-3. **Root canal (molar).** Scrub green bacterial biofilm off the canal walls before you reach the root tip. Hold Spin to scrub faster. Based on catalytic antimicrobial robots (Hwang et al., Science Robotics, 2019).
-4. **The clot (brain artery).** Fold and snap to drill into a stroke clot, and catch every piece that breaks off.
+1. **First dive** (carotid artery): plaques, white blood cells, spare robots.
+2. **Valves** (leg vein): get through four valve slits in Stream.
+3. **Scaffold** (femoral artery): brace collapsing walls and finish by holding one open.
+4. **Tumor run** (liver artery): narrowings, debris and a collapse on the way to a tumor.
+5. **The clot** (brain artery): everything at once, with a small target.
 
-## Features
+## Options
 
-- Race your best: every stage replays your fastest run as a wireframe ghost robot, with a live ahead/behind readout.
-- Daily challenge: one stage a day with a twist (strong current, low light, heavy robot, rush, big heart), the same for everyone on that date.
-- Robot finishes (Copper, Pearl, Carbon, Gold, Prism) unlock with stars.
-- Game feel: callouts, hit-stop and a flash on every sample, hit and catch; a perfect snap gives a speed bonus; a quiet four-chord pad per stage.
-- First run shows a thumb hint until you steer.
+Difficulty (Relaxed, Normal, Hard), steering speed, formation buttons on the left or right, graphics (Auto, Sharp, Battery), sound, music, camera shake, tips, and a frame-rate readout. There's also a daily challenge with a twist and robot finishes that unlock with stars.
 
-- Title screen is an angiogram-style X-ray with the four sites marked. Tap any unlocked stage on it, or run all four. Stars and best times are saved in the browser only.
-- Cues: an arrow points to the open lane when the flow pushes you back, and the action button pulses when the moment is right (in reach of a polyp, lined up on a tumor between beats, or ready to snap).
-- No quizzes: each stage ends on your time, stars, par and snap count, then straight into the next one. Missed polyps and tumors, escaped clot pieces and leftover biofilm cost stars.
-- Cross-section radar: your position, the wall shape ahead, valve slits, white blood cells and clot pieces, shaded by flow speed.
-- White blood cells roll along the wall in stages 2 to 4 and knock you back.
-- Settings: sound, camera shake, graphics (Auto, High, Balanced, Battery).
+## Research vs. game
 
-## What is modeled
+From ry's Kresling swarm research (computer simulation only, no physical robot built or tested yet):
+- Each robot is based on a bioresorbable silk fibroin Kresling origami unit with a liquid core. In simulation the core made it about 17x stiffer with its ends held.
+- The swarm has a "moving" mode and a "scaffold" mode, where units ring up to support a collapsing artery. In the game these are Swim and Scaffold.
 
-- Poiseuille flow, `u = Umax (1 − r²/R²)`, with continuity in narrowings (`Umax ∝ (R0/R)²`).
-- Cardiac waveform (systolic peak, dicrotic notch) in the arteries and travelling peristaltic contractions in the colon. Drug capsules feel the same flow profile as the robot.
-- The robot is a Kresling origami tube that shortens and twists when folded. The fold-and-snap move is a game version of its bistable spring behavior.
-- Wall-hugging upstream travel follows real microrobot work: Ahmed et al., *Nature Machine Intelligence* 3, 116–124 (2021).
+Made up for the game: Stream, spare robots, payload rings, and every speed and size. Robots and blood cells are drawn far larger than life.
 
-Sizes and speeds are scaled for play. Red blood cells are drawn far larger than life.
+Other real microrobot work mentioned in the Science screen: Ahmed et al., *Nature Machine Intelligence* (2021); MRI-steered drug microrobots in liver arteries, *Science Robotics* (2024).
 
-## Graphics
+## Performance
 
-three.js with physically based materials, a robot-mounted spotlight with soft shadows, wrap-lit subsurface scattering on tissue, clearcoat for wet surfaces, a procedural endothelium normal map (cells stretched along the flow), exponential blood fog with lit plasma motes and a light shaft, restrained bloom and ACES tone mapping. Phones use a lighter path (Phong twins of every material, no post-processing or shadow passes, a CSS vignette instead), all shaders compile during loading so nothing hitches mid-run, physics runs at a fixed 60 Hz separate from drawing, and the HUD updates at 20 Hz. Resolution scales down and back up on its own to hold 60 fps. Force a tier with `?gfx=full|phone|low`.
+three.js r170. Phones get a light path: Phong materials, no post-processing or shadows, low-poly blood cells, all robots in one instanced draw call, render scale 1.25x, shaders compiled during loading, physics at a fixed 60 Hz separate from drawing. Resolution only steps down if the frame rate really drops (it ignores the 30 fps cap of iPhone Low Power Mode). Settings > Show frame rate shows the real number.
 
 ## Build
 
 ```
 npm install
-npm run build      # bundles src/ into game.js
-npm run playtest   # bot plays all four stages (needs a local server on :8123 and Playwright)
+npm run build                 # bundles src/ into game.js
+node scripts/playtest.cjs     # bot plays all five stages (local server on :8123, Playwright)
 ```
 
-GitHub Pages serves `index.html` + `game.js` straight from the `main` branch root.
+GitHub Pages serves `index.html` + `game.js` from the `main` branch root.
 
 ## License
 

@@ -1,5 +1,5 @@
 // Small synthesized soundscape: muffled flow, heartbeat thumps, a few UI sounds.
-let ctx = null, muted = false, master, flowGain, flowFilter, lastBeat = -1, lastBreath = 0;
+let ctx = null, muted = false, musicOn = true, master, flowGain, flowFilter, lastBeat = -1, lastBreath = 0;
 
 function env(node, t, a, peak, d) { node.gain.setValueAtTime(0.0001, t); node.gain.exponentialRampToValueAtTime(peak, t + a); node.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
 function tone(freq, type, peak, a, d, glide) {
@@ -37,8 +37,9 @@ export const Audio = {
   music(stage) {
     if (!ctx) return; ensurePad();
     padStage = stage; padChord = 0; padT = ctx.currentTime; setChord(0);
-    pad.out.gain.setTargetAtTime(stage < 0 ? 0.035 : 0.05, ctx.currentTime, 1.2);
+    pad.out.gain.setTargetAtTime(!musicOn ? 0 : stage < 0 ? 0.035 : 0.05, ctx.currentTime, 1.2);
   },
+  setMusic(on) { musicOn = on; if (pad) pad.out.gain.setTargetAtTime(on ? 0.04 : 0, ctx.currentTime, 0.3); },
   setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.7; },
   start() {
     if (ctx) { ctx.resume(); return; }

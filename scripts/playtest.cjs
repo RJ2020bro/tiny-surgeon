@@ -1,40 +1,43 @@
-const { chromium } = require('playwright');
+const { chromium } = require('playwright') // run: node scripts/playtest.cjs (local server on :8123);
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
-  const p = await b.newPage({ viewport: { width: 390, height: 844 } });
+  const p = await b.newPage({ viewport: { width: 390, height: 664 } });
   p.on('pageerror', e => console.log('PAGEERR ' + e.message));
-  await p.goto(''+(process.env.URL||'http://localhost:8123')+'/index.html?gfx=low');
-  await p.waitForTimeout(2500);
-  for (const lv of [0,1,2,3]) {
-    const r = await p.evaluate(([lv, nofold]) => {
-      const T = window.__ts; T.startLevel(lv); const s = T.state; const L = T.LEVELS[lv];
-      s.mode = 'play'; let t = 0; let log = [];
-      // stop the rAF loop from advancing by pausing it; we step manually
-      const dt = 1/60;
-      let foldT = 0;
-      while (t < 200 && s.mode === 'play') {
-        // pick the angle with the most room (avoid plaque) and hug that wall
-        let best = 0, bestR = -1;
-        for (let a = 0; a < 6.28; a += 0.2) { const ahead = s.s + 1.2; const rr = 1; // probe
-          const R = (function(){ let h=0; for (const q of L.plaques){ const ds=(ahead-q.s)/q.w; const c=Math.cos(a-q.a); if (c>0) h+=q.h*Math.exp(-ds*ds)*c*c*c;} return 1-h; })();
-          if (R > bestR) { bestR = R; best = a; } }
-        const Rl = L.valves.length ? 0.86 : 3; if (L.valves.length) best = 0; // let collision clamp it
-        s.x = Math.cos(best) * Rl; s.y = Math.sin(best) * Rl * (L.valves.length ? 0 : 1);
-        if (L.clot && s.phase === 'drill') { // chase nearest fragment
-          // chase nearest fragment laterally at max lateral speed
-          const fr = T.frags(); let tx=0, ty=0, bd=9; for (const f of fr){ const d=Math.hypot(f.x-s.x,f.y-s.y); if (d<bd){bd=d;tx=f.x;ty=f.y;} }
-          const dx=tx-s.x, dy=ty-s.y, dl=Math.hypot(dx,dy), mv=Math.min(dl, 2.4*dt);
-          if (dl>1e-4){ s.x += dx/dl*mv; s.y += dy/dl*mv; }
+  await p.route(/fonts\.(googleapis|gstatic)/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await p.goto('http://localhost:8123/index.html', { waitUntil: 'commit' });
+  await p.waitForFunction(() => !document.getElementById('boot'), null, { timeout: 40000 });
+  for (let i = 0; i < 5; i++) {
+    const r = await p.evaluate((i) => {
+      const T = window.__ts, st = T.state; st.chain = false; T.startStage(i);
+      const S = T.STAGES[i]; const log = []; let lastLost = 0;
+      for (let k = 0; k < 60 * 200 && st.mode === 'play' && !st.done; k++) {
+        const obs = T.obs(); const tail = 0.2 * st.bots.length + 0.3; let best = null, bd = 1e9;
+        for (const o of obs) { const a = o.s - st.s; const len = o.len || 0;
+          if (a > 2.6 || a + len < -(o.t === 'valve' || o.t === 'sten' ? tail : 0.6)) continue;
+          if (o.t === 'pickup' && o.done) continue; const dd = Math.max(0, a); if (dd < bd) { bd = dd; best = o; } }
+        let f = 'swim', tx = 0, ty = 0;
+        const g = S.goal;
+        if (best) {
+          const o = best;
+          if (o.t === 'valve') { f = 'stream'; tx = -Math.sin(o.a) * o.o; ty = Math.cos(o.a) * o.o; }
+          else if (o.t === 'sten') f = 'stream';
+          else if (o.t === 'collapse') { f = o.s - st.s < 1.2 ? 'scaffold' : 'swim'; }
+          else if (o.t === 'debris') { f = 'scaffold'; tx = o.x; ty = o.y; }
+          else if (o.t === 'plaque') { tx = -Math.cos(o.a) * S.R * 0.35; ty = -Math.sin(o.a) * S.R * 0.35; }
+          else if (o.t === 'wbc') { const l = Math.hypot(o.x, o.y) || 1; tx = -o.x / l * S.R * 0.45; ty = -o.y / l * S.R * 0.45; }
+          else if (o.t === 'pickup') { tx = o.x; ty = o.y; }
         }
-        // fold timing: in narrowing, charge during systole, release at diastole
-        if (L.fold && !nofold) { const ph = (s.t / L.beat) % 1; T.input.fold = (ph > 0.02 && ph < 0.4) || (s.phase==='drill' && ph < 0.6); }
-        T.step(dt); t += dt;
-        if (Math.floor(t*2) !== Math.floor((t-dt)*2) && log.length < 400) log.push(s.s.toFixed(1));
+        if (g.kind === 'ring' && g.s - st.s < 5 && (!best || best.t === 'pickup' || best.s > g.s)) { f = g.r < 0.3 ? 'stream' : 'swim'; tx = g.x; ty = g.y; }
+        if (g.kind === 'ring' && g.s - st.s < 2.2) { f = g.r < 0.42 ? 'stream' : 'swim'; tx = g.x; ty = g.y; }
+        if (st.form !== f) T.setForm(f);
+        st.tx = tx; st.ty = ty;
+        T.step(1 / 60);
+        if (st.lost > lastLost) { log.push(`lost@${st.s.toFixed(1)} near ${best ? best.t : '-'} form ${st.form}`); lastLost = st.lost; }
       }
-      T.input.fold = false;
-      return { lv, t: t.toFixed(1), s: s.s.toFixed(1), mode: s.mode, hp: s.hp, caught: s.caught, missed: s.missed, log: log.filter((_,i)=>i%6==0).join(' ') };
-    }, [lv, process.argv[2]==='nofold']);
+      return { stage: S.name, delivered: st.delivered, start: st.start, picked: st.picked, lost: st.lost, braced: st.braced, time: st.time.toFixed(1), mode: st.mode, title: document.getElementById('card-title').textContent, log };
+    }, i);
     console.log(JSON.stringify(r));
+    await p.evaluate(() => document.getElementById('card').classList.remove('show'));
   }
   await b.close();
 })();
