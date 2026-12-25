@@ -28,7 +28,7 @@ Difficulty (Relaxed, Normal, Hard), steering speed, formation buttons on the lef
 
 ## Research vs. game
 
-From ry's Kresling swarm research (computer simulation only, no physical robot built or tested yet):
+From the author's Kresling swarm research (computer simulation only, no physical robot built or tested yet):
 - Each robot is based on a bioresorbable silk fibroin Kresling origami unit with a liquid core. In simulation the core made it about 17x stiffer with its ends held.
 - The swarm has a "moving" mode and a "scaffold" mode, where units ring up to support a collapsing artery. In the game these are Swim and Scaffold.
 
