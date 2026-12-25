@@ -7,158 +7,238 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="Tiny Surgeon: steer a magnetic origami microrobot upstream through real-looking blood vessels to clear a stroke-causing clot.">
 <title>Tiny Surgeon</title>
-<meta name="claude:search" content="A phone-first 3D game where you steer a tiny origami robot upstream through dark red blood vessels, past vein valves, pulsing plaque and a narrowing, to break up a clot. Drag to steer, hold Fold to snap forward. Realistic lighting inside the bloodstream, like a medical microrobot simulator.">
+<meta name="claude:search" content="A phone-first 3D game where you steer a tiny origami robot upstream through dark red blood vessels, past vein valves, white blood cells, pulsing plaque and a narrowing, to break up a stroke clot. Drag to steer, hold Fold to snap forward, answer a science question after each stage. Warm paper menus over a realistic bloodstream, like a medical microrobot simulator.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.json">
 <style>
-  :root { --ink: #f6ece6; --dim: rgba(246,236,230,.62); --line: rgba(246,236,230,.16); --warm: #ffcfb8; --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom); }
+  /* Same family as BioShip and Symbiont: warm paper panels over the dark field, a serif for headings,
+     plain sans for play text, arterial red and deep plum as the two stains. No glow, no neon. */
+  :root { --paper: #f3ece0; --paper2: #e8dfcf; --ink: #22161b; --dim: #5e4c52; --art: #a3221c; --plum: #3d2c6b; --rule: #c9bba5; --gold: #8a6414;
+    --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); --sr: env(safe-area-inset-right, 0px); --sl: env(safe-area-inset-left, 0px); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #0b0101; overflow: hidden; color: var(--ink);
-    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; }
   canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  .layer { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .45s ease; }
-  .layer.show { opacity: 1; pointer-events: auto; }
   button { font: inherit; color: inherit; cursor: pointer; }
+  .hidden { display: none !important; }
 
-  /* title */
-  #title { display: flex; flex-direction: column; justify-content: flex-end; padding: calc(28px + var(--safe-t)) 28px calc(40px + var(--safe-b));
-    background: linear-gradient(180deg, rgba(8,0,0,.0) 35%, rgba(8,0,0,.72) 100%); }
-  .eyebrow { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); margin-bottom: 10px; }
-  h1 { font-weight: 300; font-size: clamp(44px, 12vw, 84px); letter-spacing: -.02em; line-height: .95; margin: 0 0 14px; }
-  .lede { max-width: 30ch; color: var(--dim); margin: 0 0 28px; font-size: 16px; }
-  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .btn { pointer-events: auto; border: 0; border-radius: 999px; padding: 15px 34px; background: var(--ink); color: #1a0504; font-weight: 600; font-size: 16px; letter-spacing: .01em;
-    box-shadow: 0 10px 40px rgba(255,120,90,.18); transition: transform .15s ease; }
-  .btn:active { transform: scale(.97); }
-  .ghost { pointer-events: auto; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 14px 22px; color: var(--ink); }
-  #best { margin-top: 18px; font-size: 13px; color: var(--dim); min-height: 1em; }
+  /* phones skip the post-processing pass; a CSS vignette stands in for it */
+  #vig-static { position: fixed; inset: 0; pointer-events: none; display: none; background: radial-gradient(120% 90% at 50% 45%, transparent 45%, rgba(8,0,0,.55) 100%); }
+  body.cssvig #vig-static { display: block; }
+  #vignette { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(100% 80% at 50% 50%, transparent 40%, rgba(150,0,0,.45) 100%); }
 
-  /* hud */
-  #hud { pointer-events: none; }
-  #hud.show { pointer-events: none; }
-  .top { position: absolute; left: 0; right: 0; top: 0; padding: calc(12px + var(--safe-t)) 16px 0; display: flex; align-items: center; gap: 14px; }
-  #timer { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--dim); min-width: 44px; }
-  .bar { flex: 1; height: 3px; background: var(--line); border-radius: 3px; overflow: hidden; }
-  #bar-fill { height: 100%; background: var(--warm); transform-origin: left; transform: scaleX(0); transition: transform .2s linear; }
-  #pause { pointer-events: auto; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: rgba(10,0,0,.25); position: relative; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-  #pause::before, #pause::after { content: ""; position: absolute; top: 12px; width: 3px; height: 13px; background: var(--ink); border-radius: 2px; }
-  #pause::before { left: 14px; } #pause::after { right: 14px; }
-  .sub { position: absolute; top: calc(56px + var(--safe-t)); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-  #ecg { width: 160px; height: 44px; opacity: 0; transition: opacity .4s; }
-  #ecg.show { opacity: .9; }
-  #clot-hp { width: min(60vw, 280px); opacity: 0; transition: opacity .4s; text-align: center; }
-  #clot-hp.show { opacity: 1; }
-  #clot-hp .bar { height: 5px; margin-bottom: 6px; }
-  #clot-fill { height: 100%; background: linear-gradient(90deg, #7a1410, #c0392b); transform-origin: left; }
-  #caught { font-size: 12px; color: var(--dim); }
-  #hint { position: absolute; left: 50%; bottom: calc(118px + var(--safe-b)); transform: translate(-50%, 8px); width: min(86vw, 420px); text-align: center;
-    background: rgba(12,1,1,.5); border: 1px solid var(--line); border-radius: 14px; padding: 11px 16px; font-size: 14px; opacity: 0; transition: opacity .35s, transform .35s;
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  /* screens */
+  .ui { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: calc(16px + var(--st)) calc(16px + var(--sr)) calc(16px + var(--sb)) calc(16px + var(--sl));
+    pointer-events: none; opacity: 0; transition: opacity .35s ease; background: rgba(12,2,4,.35); }
+  .ui.show { opacity: 1; pointer-events: auto; }
+  .ui.bottom { align-items: flex-end; background: linear-gradient(180deg, transparent 30%, rgba(12,2,4,.55)); }
+  .panel { background: var(--paper); border: 1px solid var(--rule); border-radius: 3px; padding: 22px 22px 18px; width: min(560px, 100%); max-height: 100%; overflow: auto;
+    box-shadow: 0 14px 44px rgba(0,0,0,.5); transform: translateY(8px); transition: transform .35s ease; }
+  .ui.show .panel { transform: none; }
+  h1 { margin: 0; font: 700 clamp(34px, 9vw, 58px)/1 Georgia, "Times New Roman", serif; letter-spacing: .005em; }
+  h1::after, h2.rule::after { content: ""; display: block; width: 64px; height: 3px; background: var(--art); margin: 14px 0 0; }
+  h2 { margin: 0 0 10px; font: 700 26px/1.15 Georgia, "Times New Roman", serif; }
+  .tag { color: var(--art); margin: 10px 0 6px; font: italic 19px/1.3 Georgia, serif; }
+  .kicker { font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+  p { margin: 8px 0; }
+  .keys { display: grid; grid-template-columns: max-content 1fr; gap: 5px 18px; margin: 14px 0; font-size: 15px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 10px 0; }
+  .keys span:nth-child(odd) { color: var(--plum); font-weight: 700; }
+  .keys-kb { display: none; }
+  @media (hover: hover) and (pointer: fine) { .keys-kb { display: grid; } .keys-touch { display: none; } }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btn { background: var(--ink); color: var(--paper); border: 1px solid var(--ink); border-radius: 3px; padding: 12px 22px; font-weight: 600; font-size: 17px; min-height: 46px; }
+  .btn:active { transform: translateY(1px); }
+  .btn.alt { background: transparent; color: var(--ink); }
+  .btn:focus-visible, .stage:focus-visible, .opts button:focus-visible { outline: 3px solid var(--plum); outline-offset: 2px; }
+  @media (hover: hover) { .btn:hover { background: var(--art); border-color: var(--art); color: var(--paper); } }
+  .small { font-size: 13px; color: var(--dim); margin-top: 8px; min-height: 1em; }
+  .big { font: 400 44px/1 Georgia, serif; font-variant-numeric: tabular-nums; margin: 10px 0 4px; }
+  .stars { display: inline-flex; gap: 6px; vertical-align: middle; }
+  .star { width: 18px; height: 18px; clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); background: var(--rule); }
+  .star.on { background: var(--gold); }
+  .fact { color: var(--dim); font-size: 14.5px; border-top: 1px solid var(--rule); padding-top: 12px; margin: 12px 0 6px; }
+  .row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+
+  /* stage list */
+  .stage { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; width: 100%; text-align: left; background: #fffaf1; border: 1px solid var(--rule);
+    border-left: 4px solid var(--plum); border-radius: 2px; padding: 12px 14px; margin: 8px 0; min-height: 56px; color: var(--ink); }
+  .stage .n { font: 700 22px/1 Georgia, serif; color: var(--art); }
+  .stage b { display: block; font: 700 17px/1.2 Georgia, serif; }
+  .stage i { display: block; font-style: normal; font-size: 13px; color: var(--dim); }
+  .stage .st { text-align: right; } .stage .st em { display: block; font-style: normal; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .stage .star { width: 14px; height: 14px; }
+  .stage.locked { opacity: .5; border-left-color: var(--rule); }
+
+  /* quiz */
+  .quizq { font: 700 21px/1.3 Georgia, serif; margin: 6px 0 14px; }
+  .opts { display: flex; flex-direction: column; gap: 8px; }
+  .opts button { background: #fffaf1; color: var(--ink); border: 1px solid var(--rule); border-left: 4px solid var(--plum); text-align: left; padding: 12px 14px; font-weight: 500; min-height: 48px; border-radius: 2px; }
+  .opts button.right { border-left-color: #2f6b3a; background: #eef4e8; }
+  .opts button.wrong { border-left-color: var(--art); background: #f8e8e4; }
+  #quiz-why { display: none; font-size: 15px; background: var(--paper2); border-left: 4px solid var(--gold); padding: 10px 12px; margin-top: 12px; }
+  #quiz-why.show { display: block; }
+
+  /* settings */
+  .setg { display: grid; gap: 14px; margin: 14px 0; }
+  .setg label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .setg input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--ink); }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+  .seg button { background: transparent; border: 1px solid var(--ink); border-radius: 3px; padding: 9px 4px; font-size: 14px; min-height: 44px; }
+  .seg button.on { background: var(--ink); color: var(--paper); }
+  .notes { padding-left: 18px; font-size: 14.5px; } .notes li { margin: 8px 0; } .notes b { color: var(--plum); } a { color: var(--plum); }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s; color: var(--paper); }
+  #hud.show { opacity: 1; } #hud.show #pause { pointer-events: auto; }
+  .top { position: absolute; left: 0; right: 0; top: 0; padding: calc(10px + var(--st)) calc(12px + var(--sr)) 0 calc(12px + var(--sl)); display: flex; align-items: center; gap: 10px; }
+  .chip { background: rgba(243,236,224,.92); color: var(--ink); border-radius: 3px; padding: 5px 10px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  #timer { font-variant-numeric: tabular-nums; min-width: 52px; text-align: center; }
+  .bar { flex: 1; height: 4px; background: rgba(243,236,224,.25); border-radius: 2px; overflow: hidden; }
+  #bar-fill { height: 100%; background: var(--paper); transform-origin: left; transform: scaleX(0); }
+  #hud #pause { pointer-events: none; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--paper); background: rgba(243,236,224,.14); position: relative; }
+  #pause::before, #pause::after { content: ""; position: absolute; top: 13px; width: 4px; height: 14px; background: var(--paper); border-radius: 1px; }
+  #pause::before { left: 13px; } #pause::after { right: 13px; }
+  .sub { position: absolute; top: calc(62px + var(--st)); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #ecg { width: 120px; height: 34px; display: none; } #ecg.show { display: block; }
+  #clot-hp { width: min(60vw, 260px); display: none; text-align: center; } #clot-hp.show { display: block; }
+  #clot-hp .bar { height: 6px; margin-bottom: 5px; } #clot-fill { height: 100%; background: #c0392b; transform-origin: left; }
+  #caught { font-size: 12px; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  #radar { position: absolute; left: calc(14px + var(--sl)); bottom: calc(22px + var(--sb)); width: 92px; height: 92px; border-radius: 50%; background: rgba(20,4,6,.45); border: 2px solid rgba(243,236,224,.55); }
+  #hint { position: absolute; left: 50%; bottom: calc(130px + var(--sb)); transform: translate(-50%, 6px); width: min(86vw, 440px); background: var(--paper); color: var(--ink);
+    border: 1px solid var(--rule); border-left: 4px solid var(--gold); border-radius: 2px; padding: 10px 14px; font-size: 15px; opacity: 0; transition: opacity .3s, transform .3s; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
   #hint.show { opacity: 1; transform: translate(-50%, 0); }
-  #flowtag { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--warm); opacity: 0; transition: opacity .25s; }
-  #flowtag.show { opacity: .8; }
-  #fold { position: absolute; right: calc(22px + env(safe-area-inset-right)); bottom: calc(26px + var(--safe-b)); width: 84px; height: 84px; border-radius: 50%; border: 0; pointer-events: none;
-    background: conic-gradient(var(--warm) calc(var(--f, 0) * 360deg), rgba(246,236,230,.14) 0); padding: 3px; opacity: 0; transition: opacity .3s; touch-action: none; }
-  #fold.show { opacity: 1; pointer-events: auto; }
-  #fold span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: rgba(14,2,2,.62); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600;
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-  #pad { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 1px solid rgba(246,236,230,.22); opacity: 0; transition: opacity .15s; pointer-events: none; }
+  #flowtag { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); font-size: 13px; font-weight: 700; color: var(--paper); background: rgba(163,34,28,.75); padding: 3px 10px; border-radius: 2px; opacity: 0; transition: opacity .2s; }
+  #flowtag.show { opacity: 1; }
+  #fold { position: absolute; right: calc(20px + var(--sr)); bottom: calc(24px + var(--sb)); width: 86px; height: 86px; border-radius: 50%; border: 0; padding: 4px; pointer-events: none; display: none; touch-action: none;
+    background: conic-gradient(var(--paper) calc(var(--f, 0) * 360deg), rgba(243,236,224,.25) 0); }
+  #hud.show #fold.show { display: block; pointer-events: auto; }
+  #fold span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: rgba(34,22,27,.78); color: var(--paper); font-weight: 700; font-size: 15px; letter-spacing: .04em; }
+  #pad { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(243,236,224,.35); opacity: 0; pointer-events: none; }
   #pad.show { opacity: 1; }
-  #knob { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; border-radius: 50%; background: rgba(246,236,230,.28); }
-
-  /* intro / cards */
-  #intro { display: grid; place-items: start center; padding-top: 24vh; text-align: center; pointer-events: none; }
-  #intro.show { pointer-events: none; }
-  #intro-name { font-size: clamp(32px, 8vw, 54px); font-weight: 300; letter-spacing: -.01em; }
-  #intro-place { color: var(--dim); font-size: 13px; letter-spacing: .14em; text-transform: uppercase; margin-top: 6px; }
-  .sheet { display: grid; place-items: center; padding: 24px; background: rgba(6,0,0,.55); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
-  .panel { width: min(92vw, 440px); max-height: 86vh; overflow: auto; padding: 28px 26px; border: 1px solid var(--line); border-radius: 22px; background: rgba(20,4,4,.55); }
-  .panel h2 { font-weight: 400; font-size: 28px; margin: 0 0 4px; letter-spacing: -.01em; }
-  .big { font-size: 40px; font-weight: 300; font-variant-numeric: tabular-nums; margin: 12px 0 2px; }
-  .stars { display: flex; gap: 8px; margin: 8px 0 16px; }
-  .star { width: 18px; height: 18px; clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); background: rgba(246,236,230,.18); }
-  .star.on { background: var(--warm); }
-  .fact { color: var(--dim); font-size: 14px; border-top: 1px solid var(--line); padding-top: 14px; margin: 6px 0 22px; }
-  .muted { color: var(--dim); font-size: 13px; }
-  #science ul { padding-left: 18px; margin: 12px 0 20px; color: var(--dim); font-size: 14px; }
-  #science li { margin-bottom: 10px; }
-  #science a { color: var(--warm); }
-  #paused { z-index: 5; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; border-radius: 50%; background: rgba(243,236,224,.5); }
+  #intro { position: fixed; left: 0; right: 0; top: 26vh; text-align: center; pointer-events: none; opacity: 0; transition: opacity .4s; color: var(--paper); text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+  #intro.show { opacity: 1; }
+  #intro-name { font: 700 clamp(34px, 9vw, 54px)/1.05 Georgia, serif; }
+  #intro-place { font: italic 17px/1.3 Georgia, serif; margin-top: 6px; opacity: .9; }
+  @media (prefers-reduced-motion: reduce) { .ui, .panel, #hint { transition: none; } }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="vig-static"></div>
+<div id="vignette"></div>
 
-<section id="title" class="layer show">
-  <div class="eyebrow">A microrobot game</div>
-  <h1>Tiny<br>Surgeon</h1>
-  <p class="lede">Steer a magnetic origami robot upstream through the bloodstream and clear the clot behind a stroke.</p>
-  <div class="row">
-    <button id="play" class="btn">Play</button>
-    <button id="sci-open" class="ghost">The real science</button>
+<section id="title" class="ui bottom show">
+  <div class="panel">
+    <h1>Tiny Surgeon</h1>
+    <div class="tag">Every minute counts</div>
+    <p>A clot is starving part of a brain. Steer a magnetic origami robot upstream through the bloodstream and break it apart. Four stages, about five minutes.</p>
+    <div class="keys keys-touch"><span>Drag</span><span>Steer. Blood is slowest at the wall.</span><span>Fold</span><span>Hold, then let go to snap forward</span></div>
+    <div class="keys keys-kb"><span>Mouse drag or WASD</span><span>Steer</span><span>Space</span><span>Hold to fold, release to snap forward</span><span>Esc</span><span>Pause</span></div>
+    <div class="btns">
+      <button id="play" class="btn">Start</button>
+      <button id="stages-open" class="btn alt">Stages</button>
+      <button id="sci-open" class="btn alt">The science</button>
+      <button id="settings-open" class="btn alt">Settings</button>
+    </div>
+    <div id="best" class="small"></div>
   </div>
-  <div id="best"></div>
 </section>
 
-<section id="hud" class="layer">
+<section id="stages" class="ui">
+  <div class="panel">
+    <h2 class="rule">Stages</h2>
+    <div id="stage-list"></div>
+    <div class="btns"><button id="stages-close" class="btn alt">Back</button></div>
+  </div>
+</section>
+
+<section id="hud">
   <div class="top">
-    <div id="timer">0.0</div>
+    <div id="timer" class="chip">0.0</div>
     <div class="bar"><div id="bar-fill"></div></div>
     <button id="pause" aria-label="Pause"></button>
   </div>
   <div class="sub">
+    <div id="stage-chip" class="chip"></div>
     <canvas id="ecg"></canvas>
     <div id="clot-hp"><div class="bar"><div id="clot-fill"></div></div><div id="caught"></div></div>
   </div>
+  <canvas id="radar" aria-label="Vessel cross-section"></canvas>
   <div id="flowtag">Pushed back</div>
   <div id="hint"></div>
-  <button id="fold" aria-label="Fold"><span>Fold</span></button>
-  <div id="lvl-name" hidden></div><div id="lvl-place" hidden></div>
+  <button id="fold" aria-label="Fold"><span>FOLD</span></button>
 </section>
 <div id="pad"><div id="knob"></div></div>
+<div id="intro"><div id="intro-name"></div><div id="intro-place"></div></div>
 
-<section id="intro" class="layer"><div><div id="intro-name"></div><div id="intro-place"></div></div></section>
-
-<section id="card" class="layer sheet">
+<section id="card" class="ui">
   <div class="panel">
-    <h2 id="card-title"></h2>
-    <div class="big" id="card-time"></div>
-    <div class="stars" id="card-stars"></div>
-    <div class="muted" id="card-extra"></div>
+    <div id="card-kicker" class="kicker"></div>
+    <h2 id="card-title" class="rule"></h2>
+    <div class="row"><div class="big" id="card-time"></div><span class="stars" id="card-stars"></span></div>
+    <div class="small" id="card-best"></div>
+    <div class="small" id="card-extra"></div>
     <p class="fact" id="card-fact"></p>
-    <div class="row"><button id="card-next" class="btn">Next</button><button id="card-retry" class="ghost">Retry</button></div>
+    <div class="btns"><button id="card-next" class="btn">Question</button><button id="card-retry" class="btn alt">Retry</button></div>
   </div>
 </section>
 
-<section id="end" class="layer sheet">
+<section id="quiz" class="ui">
   <div class="panel">
-    <h2>Patient saved</h2>
+    <div id="quiz-kicker" class="kicker"></div>
+    <div class="quizq" id="quiz-q"></div>
+    <div class="opts" id="quiz-opts"></div>
+    <div id="quiz-why"></div>
+    <div class="btns"><button id="quiz-next" class="btn hidden">Next</button></div>
+  </div>
+</section>
+
+<section id="end" class="ui">
+  <div class="panel">
+    <h2 class="rule">Patient saved</h2>
     <div class="big" id="end-time"></div>
-    <div class="muted" id="end-stars"></div>
-    <div class="muted" id="end-best"></div>
-    <p class="fact">Every minute a large-vessel stroke goes untreated, the brain loses about 1.9 million neurons (Saver, Stroke 2006). Speed is the whole game in real life too.</p>
-    <div class="row"><button id="again" class="btn">Play again</button><button id="sci-open2" class="ghost">The real science</button></div>
+    <span class="stars" id="end-stars"></span>
+    <div class="small" id="end-sum"></div>
+    <div class="small" id="end-best"></div>
+    <p class="fact">In a large-vessel stroke the brain loses about 1.9 million neurons for every minute without treatment (Saver, <i>Stroke</i>, 2006). Speed matters in real life too.</p>
+    <div class="btns"><button id="again" class="btn">Play again</button><button id="share" class="btn alt">Share</button><button id="sci-open2" class="btn alt">The science</button><button id="end-menu" class="btn alt">Menu</button></div>
   </div>
 </section>
 
-<section id="science" class="layer sheet">
+<section id="science" class="ui">
   <div class="panel">
-    <h2>The real science</h2>
-    <ul>
+    <h2 class="rule">The science</h2>
+    <ul class="notes">
       <li><b>Flow is slow at the wall.</b> Blood in a vessel follows a roughly parabolic profile: fastest in the center, near zero at the wall. A 2021 microrobot swarm used this to roll upstream along vessel walls (<a href="https://www.nature.com/articles/s42256-020-00275-x" target="_blank" rel="noopener">Ahmed et al., Nature Machine Intelligence</a>).</li>
       <li><b>Veins have valves.</b> Flaps in leg veins open with forward flow and close to stop backflow.</li>
       <li><b>Arteries pulse.</b> Each heartbeat sends a fast surge, then flow slows until the next beat.</li>
+      <li><b>White blood cells roll.</b> Leukocytes tumble slowly along vessel walls, held by sticky adhesion molecules, while they look for infection.</li>
       <li><b>Narrowings make jets.</b> The same blood squeezing through a smaller opening speeds up. Halve the width and it runs about four times faster.</li>
       <li><b>Kresling origami.</b> The robot is a twisted, folded tube that shortens when compressed and can snap between stable shapes, so it can store energy like a spring.</li>
       <li><b>Clot-busting microrobots are real research.</b> Teams are testing magnetic robots that spin against clots to break them up (<a href="https://www.nsf.gov/eng/updates/blood-clot-busting-microrobots" target="_blank" rel="noopener">NSF</a>).</li>
     </ul>
-    <p class="muted">Sizes and speeds are scaled so the game is playable. Red blood cells are shown far larger than life.</p>
-    <button id="sci-close" class="btn">Back</button>
+    <p class="small">Sizes and speeds are scaled so the game is playable. Red blood cells are drawn far larger than life.</p>
+    <div class="btns"><button id="sci-close" class="btn">Back</button></div>
   </div>
 </section>
 
-<section id="paused" class="layer sheet">
-  <div class="panel"><h2>Paused</h2><p class="muted">Take a breath.</p><div class="row"><button id="resume" class="btn">Resume</button><button id="quit" class="ghost">Quit</button></div></div>
+<section id="settings" class="ui">
+  <div class="panel">
+    <h2 class="rule">Settings</h2>
+    <div class="setg">
+      <label>Sound <input type="checkbox" id="set-sound"></label>
+      <label>Camera shake and zoom <input type="checkbox" id="set-motion"></label>
+      <div>Graphics
+        <div class="seg" id="set-gfx"><button data-v="auto">Auto</button><button data-v="full">High</button><button data-v="phone">Balanced</button><button data-v="low">Battery</button></div>
+      </div>
+    </div>
+    <div class="btns"><button id="settings-close" class="btn">Done</button><button id="set-reset" class="btn alt">Clear progress</button></div>
+  </div>
+</section>
+
+<section id="paused" class="ui">
+  <div class="panel"><h2 class="rule">Paused</h2><div class="btns"><button id="resume" class="btn">Resume</button><button id="quit" class="btn alt">Quit to menu</button></div></div>
 </section>
 
 <script src="game.js"></script>

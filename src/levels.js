@@ -19,6 +19,13 @@ export const LEVELS = [
       { s: 7, text: 'Flow is slowest near the wall. Hug it.', dur: 4.5 },
       { s: 15, text: 'Vein valves open when the flow surges. Slip through the slit at its edge.', dur: 5 },
     ],
+    wbc: [],
+    quiz: [
+      { q: 'Where in a blood vessel does blood flow slowest?', a: ['Right next to the wall', 'In the very center', 'It is the same everywhere'], ok: 0,
+        why: 'Blood sticks to the wall (the no-slip condition), so speed rises from zero at the wall to a peak in the center.' },
+      { q: 'What do the valves in leg veins do?', a: ['Stop blood from flowing backward', 'Pump blood up to the heart', 'Filter out clots'], ok: 0,
+        why: 'Muscles squeeze the veins and the one-way valves keep blood moving toward the heart instead of pooling in the legs.' },
+    ],
     fact: 'Blood in a vessel moves fastest in the middle and almost stops at the wall. Real microrobots use this: a 2021 swarm rolled upstream by staying against the vessel wall (Ahmed et al., Nature Machine Intelligence).',
   },
   {
@@ -38,6 +45,13 @@ export const LEVELS = [
       { s: 1.6, text: 'Arteries pulse. Each heartbeat sends a surge down the vessel.', dur: 4.5 },
       { s: 8, text: 'Yellow plaque forces you off the wall. Cross it between beats.', dur: 5 },
     ],
+    wbc: [{ s: 16, a: 2.2 }, { s: 33, a: 5.4 }, { s: 42, a: 1.4 }],
+    quiz: [
+      { q: 'Why does blood in an artery surge in pulses?', a: ['Each heartbeat pushes out a burst of blood', 'Breathing squeezes the arteries', 'Valves inside arteries open and close'], ok: 0,
+        why: 'The left ventricle ejects blood in systole, then flow slows in diastole. That rhythm is the pulse you feel in your wrist.' },
+      { q: 'What is arterial plaque mostly made of?', a: ['Fats, cholesterol and immune cells', 'Clotted red blood cells', 'Muscle from exercise'], ok: 0,
+        why: 'Atherosclerotic plaque builds up from cholesterol-rich fats and the immune cells that swallow them. If it ruptures, a clot can form.' },
+    ],
     fact: 'Artery flow is pulsatile: a fast surge each heartbeat, then a slow stretch. The yellow bumps are atherosclerotic plaque, fatty deposits that narrow arteries and can start the clots behind strokes.',
   },
   {
@@ -50,6 +64,13 @@ export const LEVELS = [
       { s: 17, text: 'Ahead the artery narrows. Blood speeds up to squeeze through.', dur: 4.5 },
       { s: 23.5, text: 'Snap between heartbeats to climb the jet.', dur: 4 },
     ],
+    wbc: [{ s: 9, a: 4.4 }],
+    quiz: [
+      { q: 'An artery narrows to half its width. Roughly how fast does blood move through it?', a: ['About 4 times faster', 'About 2 times faster', 'Half as fast'], ok: 0,
+        why: 'The same volume per second has to pass a quarter of the area (area goes with width squared), so it moves about four times faster.' },
+      { q: 'What is a narrowed section of artery called?', a: ['A stenosis', 'An aneurysm', 'An embolism'], ok: 0,
+        why: 'Stenosis means narrowing. An aneurysm is a bulge, and an embolism is something carried in the blood that blocks a vessel.' },
+    ],
     fact: 'When an artery narrows, the same blood has to pass through a smaller hole, so it speeds up. Halve the width and the flow runs about four times faster. Your robot is a Kresling origami tube: folding it stores energy like a spring.',
   },
   {
@@ -59,6 +80,13 @@ export const LEVELS = [
     clot: { s: 34 }, fold: true, par: 52,
     hints: [
       { s: 1.6, text: 'A clot is blocking blood to part of the brain. Reach it fast.', dur: 4.5 },
+    ],
+    wbc: [{ s: 14, a: 3.0 }, { s: 24, a: 0.4 }],
+    quiz: [
+      { q: 'What causes an ischemic stroke?', a: ['A blocked blood vessel in the brain', 'Bleeding inside the brain', 'Low blood sugar'], ok: 0,
+        why: 'About 87% of strokes are ischemic: a clot cuts off blood flow. The rest are hemorrhagic, caused by bleeding.' },
+      { q: 'Why catch the pieces that break off a clot?', a: ['They can lodge in smaller vessels downstream', 'They grow back into the clot', 'They make the robot heavier'], ok: 0,
+        why: 'Fragments become emboli that flow into smaller branches and can block them, which is a known risk in real clot removal.' },
     ],
     fact: 'This is an ischemic stroke: a clot cuts off blood to brain tissue. Doctors remove clots with catheters and clot-dissolving drugs. Researchers are testing magnetic microrobots that spin against a clot to break it up.',
   },

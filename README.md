@@ -11,6 +11,14 @@ Steer a magnetic origami microrobot upstream through the bloodstream and clear t
 3. **The narrowing.** A stenosis speeds the jet up by the square of the narrowing. Fold the Kresling body to store energy and snap forward between beats.
 4. **The clot.** Press into the clot, snap to break it, and catch every piece that breaks off before it drifts downstream.
 
+## Features
+
+- Stage select with saved stars and best times (stored in the browser only).
+- One science question after each stage, with an explanation either way.
+- Cross-section radar: your position, the wall shape ahead, valve slits, white blood cells and clot pieces, shaded by flow speed.
+- White blood cells roll along the wall in stages 2 to 4 and knock you back.
+- Settings: sound, camera shake, graphics (Auto, High, Balanced, Battery).
+
 ## What is modeled
 
 - Poiseuille flow, `u = Umax (1 − r²/R²)`, with continuity in narrowings (`Umax ∝ (R0/R)²`).
@@ -22,7 +30,7 @@ Sizes and speeds are scaled for play. Red blood cells are drawn far larger than 
 
 ## Graphics
 
-three.js with physically based materials, a robot-mounted spotlight with soft shadows, wrap-lit subsurface scattering on tissue, clearcoat for wet surfaces, a procedural endothelium normal map (cells stretched along the flow), exponential blood fog with lit plasma motes and a light shaft, restrained bloom and ACES tone mapping. Quality steps down on its own if the frame rate drops. Force a tier with `?gfx=full|phone|low`.
+three.js with physically based materials, a robot-mounted spotlight with soft shadows, wrap-lit subsurface scattering on tissue, clearcoat for wet surfaces, a procedural endothelium normal map (cells stretched along the flow), exponential blood fog with lit plasma motes and a light shaft, restrained bloom and ACES tone mapping. Phones use a lighter path (no post-processing or shadow passes, a CSS vignette instead), physics runs at a fixed 60 Hz separate from drawing, and the HUD updates at 20 Hz. Quality steps down on its own if the frame rate drops. Force a tier with `?gfx=full|phone|low`.
 
 ## Build
 

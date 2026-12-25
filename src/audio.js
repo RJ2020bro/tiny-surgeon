@@ -1,5 +1,5 @@
 // Small synthesized soundscape: muffled flow, heartbeat thumps, a few UI sounds.
-let ctx = null, master, flowGain, flowFilter, lastBeat = -1, lastBreath = 0;
+let ctx = null, muted = false, master, flowGain, flowFilter, lastBeat = -1, lastBreath = 0;
 
 function env(node, t, a, peak, d) { node.gain.setValueAtTime(0.0001, t); node.gain.exponentialRampToValueAtTime(peak, t + a); node.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
 function tone(freq, type, peak, a, d, glide) {
@@ -15,11 +15,12 @@ function thump(peak) {
 }
 
 export const Audio = {
+  setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.7; },
   start() {
     if (ctx) { ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ctx = new AC();
-    master = ctx.createGain(); master.gain.value = 0.7; master.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = muted ? 0 : 0.7; master.connect(ctx.destination);
     // brown noise for the flow
     const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
     let last = 0; for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.2; }
