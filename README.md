@@ -53,8 +53,11 @@ three.js r170. Phones get a light path: Phong materials, no post-processing or s
 ```
 npm install
 npm run build                 # bundles src/ into game.js
-node scripts/playtest.cjs     # bot plays all five stages (local server on :8123, Playwright)
+npm test                      # stage data checks: every obstacle fits, Deep dive legs are fair and repeatable
+npm run playtest              # bot plays all five stages in Chromium (serves the repo itself; needs Playwright)
 ```
+
+CI runs all three on every push to main and every pull request, and fails if the committed game.js doesn't match src/.
 
 GitHub Pages serves `index.html` + `game.js` from the `main` branch root.
 
