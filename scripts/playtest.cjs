@@ -1,11 +1,30 @@
-// Bot playtest. Run: node scripts/playtest.cjs (needs a local server on :8123 and Playwright)
+// Bot playtest: a bot plays all five stages in a real browser. Run: npm run playtest (needs Playwright's Chromium).
+// It serves the repo itself, and exits non-zero if the page throws or a stage never ends.
 const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.css': 'text/css' };
+function serve() {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const f = path.normalize(path.join(ROOT, decodeURIComponent(req.url.split('?')[0])));
+      if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' });
+      fs.createReadStream(f).pipe(res);
+    });
+    srv.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+}
 (async () => {
+  const srv = await serve();
+  const url = `http://127.0.0.1:${srv.address().port}/index.html`;
+  const errors = [], problems = [];
   const b = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 390, height: 664 } });
-  p.on('pageerror', e => console.log('PAGEERR ' + e.message));
+  p.on('pageerror', e => { errors.push(e.message); console.log('PAGEERR ' + e.message); });
   await p.route(/fonts\.(googleapis|gstatic)/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
-  await p.goto('http://localhost:8123/index.html', { waitUntil: 'commit' });
+  await p.goto(url, { waitUntil: 'commit' });
   await p.waitForFunction(() => !document.getElementById('boot'), null, { timeout: 40000 });
   for (let i = 0; i < 5; i++) {
     const r = await p.evaluate((i) => {
@@ -38,7 +57,12 @@ const { chromium } = require('playwright');
       return { stage: S.name, delivered: st.delivered, start: st.start, picked: st.picked, lost: st.lost, braced: st.braced, time: st.time.toFixed(1), mode: st.mode, title: document.getElementById('card-title').textContent, log };
     }, i);
     console.log(JSON.stringify(r));
+    if (r.mode === 'play') problems.push(`${r.stage}: still playing after 200 s`);
     await p.evaluate(() => document.getElementById('card').classList.remove('show'));
   }
   await b.close();
-})();
+  srv.close();
+  if (errors.length) problems.push(`${errors.length} page error(s)`);
+  if (problems.length) { console.error('PLAYTEST FAILED: ' + problems.join('; ')); process.exit(1); }
+  console.log('playtest OK: all five stages ended with no page errors');
+})().catch((e) => { console.error(e); process.exit(1); });
