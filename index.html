@@ -121,9 +121,39 @@
   #intro-name { font: 900 clamp(40px, 11vw, 64px)/.95 var(--sans); font-stretch: 78%; text-transform: uppercase; }
   #intro-place { font: 13px/1.3 var(--mono); margin-top: 8px; opacity: .9; }
   @media (prefers-reduced-motion: reduce) { .ui, #hint, #title { transition: none; } .mk.next .dot, #fold.cue { animation: none; } }
+  /* loading screen: the same grey film as the title, a folding Kresling cell and a progress line */
+  #boot { position: fixed; inset: 0; z-index: 50; background: radial-gradient(ellipse at 50% 45%, #c4c2bb 0%, #a9a7a0 60%, #6f6e69 100%); color: var(--ink); display: grid; place-items: center; transition: opacity .6s ease; }
+  #boot.out { opacity: 0; pointer-events: none; }
+  #boot .in { display: flex; flex-direction: column; align-items: center; gap: 18px; transform: translateY(-4vh); }
+  #boot svg { width: 92px; height: 120px; overflow: visible; }
+  #boot .k { fill: none; stroke: #15161a; stroke-width: 1.6; stroke-linejoin: round; transform-origin: 46px 60px; animation: fold 1.8s cubic-bezier(.6,0,.3,1) infinite; }
+  #boot .k path:nth-child(even) { stroke-opacity: .45; }
+  @keyframes fold { 0%, 100% { transform: scaleY(1) rotate(0deg); } 45%, 55% { transform: scaleY(.62) rotate(-8deg); } }
+  #boot .name { font: 900 30px/.9 var(--sans); font-stretch: 78%; letter-spacing: .01em; text-transform: uppercase; }
+  #boot .bar { width: 168px; height: 3px; background: rgba(15,16,18,.28); overflow: hidden; }
+  #boot .bar i { display: block; height: 100%; width: 100%; background: #15161a; transform: scaleX(.04); transform-origin: left; transition: transform .35s ease; animation: creep 4s ease-out forwards; }
+  @keyframes creep { to { transform: scaleX(.18); } }
+  #boot .st { font: 11px/1.3 var(--mono); color: rgba(15,16,18,.66); letter-spacing: .04em; text-transform: uppercase; min-height: 1.3em; }
+  #boot .ovl { position: absolute; }
 </style>
 </head>
 <body>
+<div id="boot" role="status" aria-live="polite">
+  <div class="ovl tl">DSA · LAO 20° CRA 10°<br>15 f/s · contrast 8 ml</div>
+  <div class="in">
+    <svg viewBox="0 0 92 120" aria-hidden="true"><g class="k">
+      <path d="M8 18 L30 8 L62 8 L84 18 L62 28 L30 28 Z"/>
+      <path d="M8 18 L8 58 M30 28 L30 68 M62 28 L62 68 M84 18 L84 58"/>
+      <path d="M8 58 L30 68 L62 68 L84 58"/>
+      <path d="M8 18 L30 68 M30 28 L62 68 M62 28 L84 58"/>
+      <path d="M8 58 L8 98 M30 68 L30 108 M62 68 L62 108 M84 58 L84 98 M8 98 L30 108 L62 108 L84 98"/>
+      <path d="M8 58 L30 108 M30 68 L62 108 M62 68 L84 98"/>
+    </g></svg>
+    <div class="name">Tiny Surgeon</div>
+    <div class="bar"><i id="boot-bar"></i></div>
+    <div class="st" id="boot-st">Loading</div>
+  </div>
+</div>
 <canvas id="c"></canvas>
 <div id="vig-static"></div>
 <div id="vignette"></div>

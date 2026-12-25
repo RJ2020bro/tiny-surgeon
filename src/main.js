@@ -1234,11 +1234,24 @@ function loop(now) {
 window.__ts = { state, input, LEVELS, cleanFrac: () => cleanFrac(), startLevel, finishLevel, nextStage, frags: () => frags, renderer, step: (h) => { physics(h); visuals(h); },
   hide: () => { rbc.visible = false; motes.visible = false; beam.visible = false; } };
 
-Audio.setMuted(!Save.settings.sound);
-applyTier();
-loadLevel(1, true);
-visuals(0.016);
-precompile();
-show('title');
-if (Save.data.bestRun) $('best').textContent = `Best run ${Save.data.bestRun.toFixed(1)} s`;
-requestAnimationFrame(loop);
+// Boot: build every tissue texture and compile every shader behind the loading screen, so no stage stalls later.
+const bootStep = (f, label) => { $('boot-bar').style.animation = 'none'; $('boot-bar').style.transform = `scaleX(${f})`; $('boot-st').textContent = label; return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); };
+(async () => {
+  Audio.setMuted(!Save.settings.sound);
+  await bootStep(0.2, 'Growing gut lining');
+  tissueTex('mucosa');
+  await bootStep(0.4, 'Growing tooth dentin');
+  tissueTex('dentin');
+  await bootStep(0.6, 'Charging magnets');
+  applyTier();
+  loadLevel(1, true);
+  visuals(0.016);
+  await bootStep(0.8, 'Warming up shaders');
+  precompile();
+  renderer.render(scene, camera);
+  await bootStep(1, 'Ready');
+  show('title');
+  if (Save.data.bestRun) $('best').textContent = `Best run ${Save.data.bestRun.toFixed(1)} s`;
+  requestAnimationFrame(loop);
+  setTimeout(() => { $('boot').classList.add('out'); setTimeout(() => $('boot').remove(), 700); }, 150);
+})();
