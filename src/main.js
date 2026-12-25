@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LEVELS } from './levels.js';
-import { makeCellNormalMap } from './textures.js';
+import { makeCellNormalMap, makeTissueMaps } from './textures.js';
 import { makeKresling } from './robot.js';
 import { Audio } from './audio.js';
 import { Save } from './save.js';
@@ -76,7 +76,8 @@ function buildComposer() {
 }
 
 // ---------- lights ----------
-scene.add(new THREE.HemisphereLight(0x8a2418, 0x2a0504, 0.9));
+const hemi = new THREE.HemisphereLight(0x8a2418, 0x2a0504, 0.9);
+scene.add(hemi);
 const headlight = new THREE.SpotLight(0xfff1e0, 5.5, 0, 0.95, 1.0, 1.25);
 headlight.shadow.camera.near = 0.05; headlight.shadow.camera.far = 12;
 headlight.shadow.bias = -0.0004; headlight.shadow.radius = 3;
@@ -86,14 +87,14 @@ const fill = new THREE.PointLight(0xff7a5c, 1.1, 0, 1.3);
 scene.add(fill);
 
 // ---------- tissue shading: wrap-lit subsurface glow + optional dissolve ----------
-const uniformsShared = { uWrap: { value: new THREE.Vector3(0.75, 0.22, 0.18) }, uSSS: { value: 1.0 }, uPulse: { value: 0 } };
+const uniformsShared = { uWrap: { value: new THREE.Vector3(0.75, 0.22, 0.18) }, uSSS: { value: 1.0 }, uPulse: { value: 0 }, uWaveS: { value: -99 }, uWaveA: { value: 0 } };
 function tissue(mat, { pulse = false, dissolve = false } = {}) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniformsShared);
     if (dissolve) sh.uniforms.uDissolve = mat.userData.uDissolve;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uPulse;\nvarying vec3 vObj;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = position;\n${pulse ? 'transformed += normal * uPulse * 0.045;' : ''}`);
+      .replace('#include <common>', `#include <common>\nuniform float uPulse, uWaveS, uWaveA;\nvarying vec3 vObj;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = position;\n${pulse ? 'transformed += normal * uPulse * 0.045; { float wd = uv.y / 1.1 - uWaveS; transformed -= normal * uWaveA * exp(-wd * wd * 0.6); }' : ''}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform vec3 uWrap; uniform float uSSS;\nvarying vec3 vObj;\n${dissolve ? `uniform float uDissolve;
         float hash3(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
@@ -124,6 +125,12 @@ function tissue(mat, { pulse = false, dissolve = false } = {}) {
 const cellTex = makeCellNormalMap(512);
 for (const t of [cellTex.normal, cellTex.color]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; }
 cellTex.color.colorSpace = THREE.SRGBColorSpace;
+// other tissues are built the first time a stage needs them
+const TEX = { cells: cellTex };
+function tissueTex(kind) {
+  if (!TEX[kind]) { const t = makeTissueMaps(kind, LITE ? 256 : 512); for (const x of [t.normal, t.color]) { x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = 4; } t.color.colorSpace = THREE.SRGBColorSpace; TEX[kind] = t; }
+  return TEX[kind];
+}
 
 // ---------- vessel ----------
 let L = null, path = null, vessel = null;
@@ -157,8 +164,12 @@ function baseR(s) {
     R += (r - R) * smooth(s0 - ramp, s0, s) * (1 - smooth(s0 + len, s0 + len + ramp, s));
   }
   if (L.clot) R *= 1 - 0.18 * smooth(L.clot.s - 6, L.clot.s, s);
+  if (L.folds) R *= 1 - L.folds.depth * Math.pow(Math.max(0, Math.cos((s / L.folds.period) * TAU)), 6);
   return R;
 }
+// peristalsis: a ring of muscle squeezes the gut and travels toward the robot
+const WAVE_SQ = 0.32;
+const squeeze = (s) => (L.pulse === 'peri' ? 1 - WAVE_SQ * Math.exp(-Math.pow((s - state.waveS) / 1.3, 2)) : 1);
 function plaqueAt(s, th) {
   let h = 0;
   for (const q of L.plaques) {
@@ -170,13 +181,55 @@ function plaqueAt(s, th) {
   }
   return h;
 }
-const wallR = (s, th) => baseR(s) * (1 - plaqueAt(s, th));
+const wallR = (s, th) => baseR(s) * squeeze(s) * (1 - plaqueAt(s, th));
 
 const wallMat = tissue(pbr({
   color: 0xffffff, vertexColors: true, map: cellTex.color, normalMap: cellTex.normal, normalScale: new THREE.Vector2(0.45, 0.45),
   roughness: 0.5, clearcoat: 1.0, clearcoatRoughness: 0.14, side: THREE.BackSide,
 }, 0x4a2a24, 70), { pulse: true });
 
+// Wall colour: tissue, lesions (plaque, polyp, tumor) and their treated state, plus biofilm in the root canal.
+function wallColour(col, v, s, th, b) {
+  const lk = L.look; let r = lk.wall[0], g = lk.wall[1], bl = lk.wall[2];
+  for (const q of L.plaques) {
+    const ds = (s - q.s) / q.w; if (ds > 3 || ds < -3) continue;
+    const c = Math.cos(th - q.a); if (c <= 0) continue;
+    const k = clamp(q.h * Math.exp(-ds * ds) * Math.pow(c, q.p || 3) * (q.t ? 4 : 2.2), 0, 1);
+    const tc = q.done ? lk.done : lk.lesion;
+    r += (tc[0] - r) * k; g += (tc[1] - g) * k; bl += (tc[2] - bl) * k;
+  }
+  if (b > 0) { const k = clamp(b * 1.2, 0, 1), lc = lk.lesion; r += (lc[0] - r) * k; g += (lc[1] - g) * k; bl += (lc[2] - bl) * k; }
+  col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = bl;
+}
+// Biofilm thickness per wall vertex (root canal). Scrubbing lowers it; colours are refreshed row by row.
+let bio = null, bio0 = 0, bioLeft = 0, bioDirty = [1e9, -1];
+function initBiofilm() {
+  bio = null; bio0 = bioLeft = 0;
+  if (!L.biofilm) return;
+  const radial = T().radial, M = path.M;
+  bio = new Float32Array((M + 1) * (radial + 1));
+  for (let i = 0; i <= M; i++) {
+    const s = (i / M) * path.len;
+    for (let j = 0; j <= radial; j++) {
+      const th = (j / radial) * TAU; let b = 0;
+      for (const p of L.biofilm) {
+        const ds = (s - p.s) / (p.w / 2); if (ds > 1.2 || ds < -1.2) continue;
+        let da = Math.abs(th - p.a) % TAU; if (da > Math.PI) da = TAU - da; da /= p.span / 2;
+        b = Math.max(b, clamp((1 - ds * ds - da * da) * 2.6 * (0.8 + 0.2 * Math.sin(th * 9 + s * 6)), 0, 1));
+      }
+      bio[i * (radial + 1) + j] = b; bio0 += b;
+    }
+  }
+  bioLeft = bio0;
+}
+function refreshBioColours() {
+  if (bioDirty[1] < 0 || !vessel) return;
+  const radial = T().radial, a = vessel.geometry.attributes.color, col = a.array;
+  const i0 = Math.max(0, bioDirty[0]), i1 = Math.min(path.M, bioDirty[1]);
+  for (let i = i0; i <= i1; i++) { const s = (i / path.M) * path.len; for (let j = 0; j <= radial; j++) { const v = i * (radial + 1) + j; wallColour(col, v, s, (j / radial) * TAU, bio[v]); } }
+  a.clearUpdateRanges(); a.addUpdateRange(i0 * (radial + 1) * 3, (i1 - i0 + 1) * (radial + 1) * 3); a.needsUpdate = true;
+  bioDirty = [1e9, -1];
+}
 function buildVessel() {
   if (vessel) { world.remove(vessel); vessel.geometry.dispose(); }
   const radial = T().radial, M = path.M, n = (M + 1) * (radial + 1);
@@ -188,14 +241,13 @@ function buildVessel() {
     frameAt(s, f);
     const Rb = baseR(s);
     for (let j = 0; j <= radial; j++) {
-      const th = (j / radial) * TAU, pl = plaqueAt(s, th), r = Rb * (1 - pl);
+      const th = (j / radial) * TAU, pl = plaqueAt(s, th), r = Rb * (1 - pl * (1 + 0.05 * Math.sin(j * 1.7 + i * 0.9)));
       const c = Math.cos(th), sn = Math.sin(th);
       pos[v * 3] = f.p.x + (f.n.x * c + f.b.x * sn) * r;
       pos[v * 3 + 1] = f.p.y + (f.n.y * c + f.b.y * sn) * r;
       pos[v * 3 + 2] = f.p.z + (f.n.z * c + f.b.z * sn) * r;
       uv[v * 2] = (j / radial) * 9; uv[v * 2 + 1] = s * 1.1;
-      const pk = clamp(pl * 2.2, 0, 1); // yellow lipid plaque vs red endothelium
-      col[v * 3] = 0.42 * (1 - pk) + 0.8 * pk; col[v * 3 + 1] = 0.085 * (1 - pk) + 0.55 * pk; col[v * 3 + 2] = 0.06 * (1 - pk) + 0.22 * pk;
+      wallColour(col, v, s, th, bio ? bio[v] : 0);
       v++;
     }
   }
@@ -492,6 +544,8 @@ function updateSparks(dt) {
 // ---------- flow ----------
 function pulseAt(t) {
   if (!L) return 0.6;
+  if (L.pulse === 'peri') return 0.25 + Math.exp(-Math.pow((state.s - state.waveS) / 2.5, 2));
+  if (L.pulse === 'none') return L.base || 0.3;
   if (L.pulse === 'breath') return 0.5 + 0.5 * Math.sin((t / 4.2) * TAU);
   const ph = (t / L.beat) % 1; // cardiac: systolic upstroke, dicrotic notch, long diastole
   return (L.base || 0.18) + Math.exp(-Math.pow((ph - 0.12) / 0.07, 2)) + 0.25 * Math.exp(-Math.pow((ph - 0.36) / 0.05, 2));
@@ -499,6 +553,7 @@ function pulseAt(t) {
 function flowAt(s, rr) {
   // Poiseuille: u = Umax (1 - r²/R²); continuity in narrowings: Umax ∝ (R0/R)²
   const k = L.R / baseR(s);
+  if (L.pulse === 'peri') return L.umax * (0.12 + 1.1 * Math.exp(-Math.pow((s - state.waveS - 0.6) / 1.8, 2))) * (1 - rr * rr);
   return L.umax * k * k * state.pulse * (state.restored ? 2.2 : 1) * (1 - rr * rr);
 }
 
@@ -507,6 +562,7 @@ const state = {
   mode: 'title', level: 0, t: 0, s: 2, x: 0, y: 0, vx: 0, vy: 0, vs: 0, pulse: 0.5, time: 0,
   fold: 0, folding: false, snapV: 0, hp: 100, caught: 0, missed: 0, restored: false, hurt: 0, blocked: 0, spin: 0, done: false,
   phase: 'swim', nextFrag: 2, shake: 0, kick: 0, hits: 0, snaps: 0, run: [], chain: true,
+  waveS: 20, done_n: 0, missedT: 0, ammo: 0, cool: 0, wasDown: false, bubT: 0, grabbing: false,
 };
 const input = { x: 0, y: 0, fold: false, keys: {} };
 
@@ -514,13 +570,23 @@ function loadLevel(i, attract = false) {
   L = LEVELS[i];
   path = samplePath(L);
   Object.assign(state, { level: i, s: attract ? 6 : 1.5, x: attract ? 0.12 : 0, y: attract ? -0.15 : 0, vx: 0, vy: 0, vs: 0, time: 0, fold: 0, folding: false, snapV: 0,
-    hp: 100, caught: 0, missed: 0, restored: false, hurt: 0, blocked: 0, done: false, nextFrag: 2, phase: 'swim', shake: 0, kick: 0, hits: 0, snaps: 0 });
+    hp: 100, caught: 0, missed: 0, restored: false, hurt: 0, blocked: 0, done: false, nextFrag: 2, phase: 'swim', shake: 0, kick: 0, hits: 0, snaps: 0,
+    waveS: 16, done_n: 0, missedT: 0, ammo: L.ammo || 0, cool: 0, wasDown: false, bubT: 0, grabbing: false });
+  for (const q of L.plaques) { if (q.h0 === undefined) q.h0 = q.h; q.h = q.h0; q.done = false; q.missed = false; }
   scene.fog.density = L.fog;
-  buildVessel(); buildCells(); buildValves(); buildWBC(); buildClot(); resetMotes();
+  const lk = L.look;
+  scene.fog.color.setHex(lk.fog); scene.background.setHex(lk.bg); hemi.color.setHex(lk.sky); hemi.groundColor.setHex(lk.ground); fill.color.setHex(lk.fill);
+  uniformsShared.uWaveA.value = 0; uniformsShared.uWaveS.value = -99;
+  const tt = tissueTex(lk.skin || 'cells'), tr = lk.tex || 1;
+  tt.color.repeat.set(tr, tr); tt.normal.repeat.set(tr, tr); wallMat.map = tt.color; wallMat.normalMap = tt.normal;
+  wallMat.normalScale.setScalar(lk.bumpy || 0.45);
+  initBiofilm();
+  buildVessel(); buildCells(); rbc.visible = !!lk.rbc; buildValves(); buildWBC(); buildClot(); buildBeacons(); clearPellets(); resetMotes();
   for (const h of L.hints || []) h.shown = attract;
-  $('fold').classList.toggle('show', !!L.fold && !attract);
+  $('fold').classList.toggle('show', !attract);
+  $('fold').querySelector('span').textContent = L.action; $('fold').setAttribute('aria-label', L.action.toLowerCase());
   $('ecg').classList.toggle('show', L.pulse === 'heart' && !attract);
-  $('clot-hp').classList.remove('show');
+  $('clot-hp').classList.toggle('show', L.op !== 'clot' && !attract);
   $('stage-chip').textContent = `${i + 1}/${LEVELS.length} · ${L.name}`;
   camInit = false;
 }
@@ -546,8 +612,11 @@ function physics(h) {
   state.vx += ((wx * _bf.n.x + wy * _bf.n.y + wz * _bf.n.z) * LAT - state.vx) * Math.min(1, h * 13);
   state.vy += ((wx * _bf.b.x + wy * _bf.b.y + wz * _bf.b.z) * LAT - state.vy) * Math.min(1, h * 13);
 
+  const down = playing && (input.fold || !!k.Space);
+  const pressed = down && !state.wasDown; state.wasDown = down;
+  if (playing) operate(h, down, pressed);
   // fold / snap (Kresling bistable spring)
-  if (playing && L.fold && (input.fold || k.Space)) { state.folding = true; state.fold = Math.min(1, state.fold + h / 0.7); }
+  if (playing && L.fold && down) { state.folding = true; state.fold = Math.min(1, state.fold + h / 0.7); }
   else if (state.folding) {
     state.folding = false;
     if (state.fold > 0.25) {
@@ -566,7 +635,8 @@ function physics(h) {
 
   // axial motion: thrust minus local flow
   const R = baseR(state.s);
-  let vs = L.thrust * (state.folding ? 0.45 : 1) + state.snapV - flowAt(state.s, Math.min(Math.hypot(state.x, state.y) / R, 1));
+  let vs = L.thrust * (state.folding || state.grabbing ? (L.op === 'scrub' ? 0.6 : 0.45) : 1) + state.snapV - flowAt(state.s, Math.min(Math.hypot(state.x, state.y) / R, 1));
+  if (state.latch) vs = Math.min(vs, 0.1);
   if (state.mode === 'title') vs = 0.55;
   else if (!playing) vs = 0;
   state.vs = vs;
@@ -604,6 +674,8 @@ function physics(h) {
   }
 
   if (L.clot) physicsFrags(h, playing);
+  if (pellets.length) physicsPellets(h);
+  if (L.pulse === 'peri') { state.waveS -= 3.6 * h; if (state.waveS < state.s - 5) state.waveS = state.s + 17 + Math.random() * 4; }
 
   if (playing && !state.done) {
     if (!L.clot && state.s >= path.len - 2.5) finishLevel();
@@ -616,6 +688,102 @@ function physics(h) {
   if (playing && L.hints) for (const hh of L.hints) if (!hh.shown && state.s >= hh.s) { hh.shown = true; hint(hh.text, hh.dur || 4); }
 }
 
+// ---------- operations ----------
+const tipLocal = (q) => { const r = wallR(q.s, q.a); return [Math.cos(q.a) * r, Math.sin(q.a) * r]; };
+function targetsLeft() { return L.plaques.filter((q) => q.t && !q.done).length; }
+function nearestTarget(maxAhead) {
+  let best = null, bd = 1e9;
+  for (const q of L.plaques) { if (!q.t || q.done || q.missed) continue; const d = q.s - state.s; if (d < -0.8 || d > maxAhead) continue; if (d < bd) { bd = d; best = q; } }
+  return best;
+}
+function operate(h, down, pressed) {
+  state.latch = false; state.grabbing = false;
+  if (L.op === 'biopsy') {
+    // hold to close the gripper; in reach of a polyp the robot anchors and the bite completes
+    if (down) { state.grabbing = true; state.fold = Math.min(1, state.fold + h / 0.75); } else state.fold = Math.max(0, state.fold - h * 3);
+    const q = nearestTarget(1);
+    if (q) {
+      const [tx, ty] = tipLocal(q), d = Math.hypot(state.x - tx, state.y - ty, (state.s - q.s) * 0.9);
+      if (down && d < 0.5) {
+        state.latch = true; state.vx += (tx - state.x) * h * 6; state.vy += (ty - state.y) * h * 6;
+        if (state.fold >= 1) { q.done = true; q.h = q.h0 * 0.4; state.done_n++; state.fold = 0; Audio.catch(); Audio.snap(0.6); burst(robot.group.position, 16, 0.7); buildVessel(); hint(targetsLeft() ? 'Sample taken.' : 'All three samples taken. Head out.', 2.2); }
+      }
+    }
+  } else if (L.op === 'deliver') {
+    state.cool -= h;
+    if (pressed && state.cool <= 0) {
+      if (state.ammo > 0) { state.ammo--; state.cool = 0.35; firePellet(); Audio.snap(0.4); state.kick = 0.25; }
+      else { hint('Out of capsules.', 2); Audio.miss(); state.cool = 1; }
+    }
+  } else if (L.op === 'scrub') {
+    // hold to spin faster: the robot's iron-oxide surface breaks biofilm down where it touches the wall
+    state.grabbing = down; state.fold += ((down ? 0.6 : 0) - state.fold) * Math.min(1, h * 8);
+    const R = wallR(state.s, Math.atan2(state.y, state.x)) - ROBOT_R, r = Math.hypot(state.x, state.y);
+    if (r > R - 0.05) scrubAt(h * (down ? 5 : 1.8), down);
+  }
+  // pass a target without treating it and it counts against you
+  for (const q of L.plaques) if (q.t && !q.done && !q.missed && state.s > q.s + 1.4) {
+    q.missed = true; state.missedT++; Audio.miss(); hint(L.op === 'biopsy' ? 'Missed a polyp.' : 'A tumor went untreated.', 2.4);
+  }
+}
+function scrubAt(rate, spinning) {
+  const radial = T().radial, M = path.M, th0 = Math.atan2(state.y, state.x);
+  const R = baseR(state.s), dj = Math.ceil((0.24 / R / TAU) * radial);
+  const i0 = Math.max(0, Math.floor(((state.s - 0.3) / path.len) * M)), i1 = Math.min(M, Math.ceil(((state.s + 0.3) / path.len) * M));
+  const jc = Math.round((((th0 % TAU) + TAU) % TAU) / TAU * radial);
+  let removed = 0;
+  for (let i = i0; i <= i1; i++) for (let dd = -dj; dd <= dj; dd++) {
+    const j = ((jc + dd) % radial + radial) % radial, v = i * (radial + 1) + j;
+    const b = bio[v]; if (b <= 0) continue;
+    const fall = 1 - Math.abs(dd) / (dj + 1), d = Math.min(b, rate * fall);
+    bio[v] = b - d; removed += d;
+    if (j === 0) bio[i * (radial + 1) + radial] = bio[v]; // seam twin
+  }
+  if (removed > 0) {
+    bioLeft -= removed; bioDirty[0] = Math.min(bioDirty[0], i0); bioDirty[1] = Math.max(bioDirty[1], i1);
+    state.bubT -= 1 / 60;
+    if (state.bubT <= 0) { state.bubT = spinning ? 0.06 : 0.14; _v.copy(robot.group.position); burst(_v, 3, 0.45); Audio.fizz && Audio.fizz(); }
+  }
+}
+const cleanFrac = () => (bio0 ? clamp(1 - bioLeft / bio0, 0, 1) : 1);
+// drug capsules: fired forward, slowed by the local flow, stick to whatever wall they reach
+const pelletMat = new THREE.SpriteMaterial({ map: sparks.material.map, color: 0x3dffc0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+let pellets = [];
+const pelletPool = [];
+function firePellet() {
+  let spr = pelletPool.pop();
+  if (!spr) { spr = new THREE.Sprite(pelletMat); spr.scale.setScalar(0.14); world.add(spr); }
+  spr.visible = true;
+  pellets.push({ s: state.s + 0.2, x: state.x, y: state.y, age: 0, spr });
+}
+function clearPellets() { for (const p of pellets) { p.spr.visible = false; pelletPool.push(p.spr); } pellets = []; }
+function physicsPellets(h) {
+  for (let i = pellets.length - 1; i >= 0; i--) {
+    const p = pellets[i]; p.age += h;
+    const R = baseR(p.s), rr = Math.min(1, Math.hypot(p.x, p.y) / R);
+    p.s += (3.6 - flowAt(p.s, rr)) * h;
+    const th = Math.atan2(p.y, p.x), rp = Math.hypot(p.x, p.y);
+    let hit = null;
+    for (const q of L.plaques) {
+      if (q.t !== 'tumor' || q.done) continue;
+      let da = Math.abs(th - q.a) % TAU; if (da > Math.PI) da = TAU - da;
+      if (Math.abs(p.s - q.s) < q.w * 0.9 && da < 0.85 && (rp > wallR(p.s, th) - 0.08 || (rr > 0.3 && Math.abs(p.s - q.s) < 0.35))) { hit = q; break; }
+    }
+    const gone = p.age > 3 || p.s < state.s - 1.5 || (!hit && rp > wallR(p.s, th) - 0.03);
+    if (hit) { hit.done = true; state.done_n++; Audio.catch(); burst(p.spr.position, 18, 0.9); buildVessel(); hint(targetsLeft() ? 'Direct hit.' : 'All four tumors dosed.', 2); }
+    if (hit || gone) { if (!hit) burst(p.spr.position, 4, 0.3); p.spr.visible = false; pelletPool.push(p.spr); pellets.splice(i, 1); }
+  }
+}
+// target rings: a soft pulsing halo on each polyp or tumor still to treat
+const ringTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  x.strokeStyle = '#fff'; x.lineWidth = 7; x.shadowColor = '#fff'; x.shadowBlur = 10; x.beginPath(); x.arc(64, 64, 46, 0, TAU); x.stroke();
+  x.lineWidth = 3; x.globalAlpha = 0.5; x.beginPath(); x.arc(64, 64, 56, 0, TAU); x.stroke(); return new THREE.CanvasTexture(c); })();
+const beaconMat = new THREE.SpriteMaterial({ map: ringTex, color: 0xf2b84a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.85 });
+let beacons = [];
+function buildBeacons() {
+  for (const b of beacons) world.remove(b.spr);
+  beacons = L.plaques.filter((q) => q.t).map((q) => { const spr = new THREE.Sprite(beaconMat); world.add(spr); return { q, spr }; });
+}
 function spawnFrag(big) {
   const s = L.clot.s - CLOT_GAP + 0.1, R = baseR(s);
   const rr = 0.1 + Math.random() * 0.6, th = Math.random() * TAU;
@@ -698,7 +866,7 @@ function visuals(dt) {
   fill.position.copy(camera.position).addScaledVector(_cf.t, -0.2);
 
   // world objects
-  updateCells(dt);
+  if (rbc.visible) updateCells(dt);
   updateMotes(dt);
   updateValveMeshes();
   for (const w of wbcs) {
@@ -716,6 +884,16 @@ function visuals(dt) {
     const target = state.restored ? 1.05 : (1 - state.hp / 100) * 0.55, cur = clotMat.userData.uDissolve.value;
     clotMat.userData.uDissolve.value = cur + (target - cur) * Math.min(1, dt * (state.restored ? 1.2 : 4));
   }
+  for (const b of beacons) {
+    const q = b.q, ahead = q.s - state.s, on = !q.done && !q.missed && ahead > -0.5 && ahead < 14;
+    b.spr.visible = on; if (!on) continue;
+    frameAt(q.s, _bf); const [tx, ty] = tipLocal(q), k = 0.86;
+    b.spr.position.copy(_bf.p).addScaledVector(_bf.n, tx * k).addScaledVector(_bf.b, ty * k);
+    b.spr.scale.setScalar((q.t === 'tumor' ? 0.75 : 0.5) * (1 + 0.08 * Math.sin(state.t * 5)));
+  }
+  for (const p of pellets) { frameAt(p.s, _bf); p.spr.position.copy(_bf.p).addScaledVector(_bf.n, p.x).addScaledVector(_bf.b, p.y); }
+  if (bio) refreshBioColours();
+  if (L.pulse === 'peri') { uniformsShared.uWaveS.value = state.waveS; uniformsShared.uWaveA.value = WAVE_SQ * L.R * 0.9; }
   updateSparks(dt);
   const hq = Math.round(state.hurt * 20) / 20;
   if (hq !== lastHurt) { lastHurt = hq; vig.style.opacity = String(hq); }
@@ -732,6 +910,15 @@ function updateHUD(dt) {
   $('bar-fill').style.transform = `scaleX(${clamp((state.s - 1.5) / (total - 1.5), 0, 1).toFixed(3)})`;
   $('timer').textContent = state.time.toFixed(1);
   $('fold').style.setProperty('--f', state.fold.toFixed(2));
+  if (L.op === 'biopsy' || L.op === 'deliver') {
+    const n = L.plaques.filter((q) => q.t).length;
+    $('clot-fill').style.transform = `scaleX(${(state.done_n / n).toFixed(3)})`;
+    $('caught').textContent = L.op === 'biopsy' ? `${state.done_n}/${n} samples` : `${state.done_n}/${n} tumors dosed · ${state.ammo} capsule${state.ammo === 1 ? '' : 's'}`;
+  } else if (L.op === 'scrub') {
+    const f = cleanFrac();
+    $('clot-fill').style.transform = `scaleX(${f.toFixed(3)})`;
+    $('caught').textContent = `${Math.round(f * 100)}% biofilm cleared`;
+  }
   if (L.clot) {
     $('clot-fill').style.transform = `scaleX(${clamp(state.hp / 100, 0, 1).toFixed(3)})`;
     $('caught').textContent = `${state.caught} caught · ${state.missed} escaped`;
@@ -750,7 +937,7 @@ function laneGuide(back) {
   backFor = back ? backFor + 1 / 20 : 0;
   const el = $('lane');
   const R = baseR(state.s), rr = Math.hypot(state.x, state.y) / R;
-  if (backFor < 0.5 || rr > 0.72 || state.phase === 'drill') { el.classList.remove('show'); return; }
+  if (backFor < 0.5 || rr > 0.72 || state.phase === 'drill' || state.latch) { el.classList.remove('show'); return; }
   let best = 0, bestR = -1;
   for (let a = 0; a < TAU; a += TAU / 16) { const w = wallR(state.s + 0.6, a); if (w > bestR) { bestR = w; best = a; } }
   if (rr > 0.15) { const cur = Math.atan2(state.y, state.x); if (wallR(state.s + 0.6, cur) > bestR * 0.9) best = cur; }
@@ -766,6 +953,13 @@ function laneGuide(back) {
 // In the narrowing and at the clot, light up Fold at the moment a release would land between heartbeats.
 function foldCue() {
   const el = $('fold');
+  if (L.op === 'biopsy') { const q = nearestTarget(1); let on = false; if (q) { const [tx, ty] = tipLocal(q); on = Math.hypot(state.x - tx, state.y - ty, (state.s - q.s) * 0.9) < 0.5; } el.classList.toggle('cue', on); return; }
+  if (L.op === 'deliver') {
+    const q = nearestTarget(5.5); let on = false;
+    if (q && q.s - state.s > 1.2 && state.ammo > 0) { let da = Math.abs(Math.atan2(state.y, state.x) - q.a) % TAU; if (da > Math.PI) da = TAU - da; on = da < 0.7 && Math.hypot(state.x, state.y) / baseR(state.s) > 0.35 && state.pulse < 0.5; }
+    el.classList.toggle('cue', on); return;
+  }
+  if (L.op === 'scrub') { el.classList.remove('cue'); return; }
   if (!L.fold) return;
   const inSten = L.sten && state.s > L.sten.s0 - L.sten.ramp - 1.5 && state.s < L.sten.s0 + L.sten.len + 1;
   const ph = L.beat ? (state.t / L.beat) % 1 : 0;
@@ -797,6 +991,7 @@ function drawRadar() {
     rctx.closePath(); rctx.strokeStyle = 'rgba(255,210,170,0.9)'; rctx.lineWidth = S / 80; rctx.stroke();
   }
   for (const w of wbcs) if (w.s > state.s - 0.5 && w.s - state.s < 4) { const [lx, ly] = wbcLocal(w); const [px, py] = P(lx, ly); rctx.beginPath(); rctx.arc(px, py, WBC_R * sc, 0, TAU); rctx.fillStyle = 'rgba(243,236,224,0.6)'; rctx.fill(); }
+  for (const q of L.plaques) if (q.t && !q.done && !q.missed && q.s - state.s > -0.5 && q.s - state.s < 5) { const [tx, ty] = tipLocal(q); const [px, py] = P(tx * 0.9, ty * 0.9); rctx.beginPath(); rctx.arc(px, py, S / 22, 0, TAU); rctx.strokeStyle = '#f2b84a'; rctx.lineWidth = S / 45; rctx.stroke(); }
   for (const f of frags) { const [px, py] = P(f.x, f.y); rctx.beginPath(); rctx.arc(px, py, S / 40, 0, TAU); rctx.fillStyle = '#3d0a08'; rctx.fill(); rctx.strokeStyle = '#ffd2b8'; rctx.lineWidth = S / 90; rctx.stroke(); }
   const [rx, ry] = P(state.x, state.y);
   rctx.beginPath(); rctx.arc(rx, ry, ROBOT_R * sc, 0, TAU); rctx.fillStyle = '#f3ece0'; rctx.fill();
@@ -827,30 +1022,34 @@ function show(id) {
   $('hud').classList.toggle('show', id === 'hud');
 }
 function starsFor(i, t, missed) {
-  const par = LEVELS[i].par;
+  const lv = LEVELS[i], par = lv.par;
   let st = t <= par ? 3 : t <= par * 1.5 ? 2 : 1;
-  if (LEVELS[i].clot) st = clamp(st - Math.floor(missed / 2), 1, 3);
-  return st;
+  if (lv.op === 'clot') st -= Math.floor(missed / 2);
+  else if (lv.op === 'scrub') st = Math.min(st, missed >= 0.9 ? 3 : missed >= 0.7 ? 2 : 1);
+  else st -= missed;
+  return clamp(st, 1, 3);
 }
+function scoreArg() { return L.op === 'clot' ? state.missed : L.op === 'scrub' ? cleanFrac() : state.missedT; }
 let titleOn = true;
 const starRow = (n, of = 3) => Array.from({ length: of }, (_, i) => `<span class="star ${i < n ? 'on' : ''}"></span>`).join('');
 
 function finishLevel() {
   if (state.done) return;
   state.done = true; state.mode = 'card';
-  const t = state.time, stars = starsFor(state.level, t, state.missed);
+  const t = state.time, stars = starsFor(state.level, t, scoreArg());
   state.run[state.level] = { t, stars };
   const prev = Save.best(state.level);
   Save.record(state.level, t, stars);
   $('card-kicker').textContent = `Stage ${state.level + 1} of ${LEVELS.length}`;
-  $('card-title').textContent = L.clot ? 'Clot cleared' : `${L.name} cleared`;
+  const nT = L.plaques.filter((q) => q.t).length;
+  $('card-title').textContent = { biopsy: state.done_n === nT ? 'Samples in' : 'Biopsy done', deliver: state.done_n === nT ? 'Tumors dosed' : 'Delivery done', scrub: cleanFrac() >= 0.9 ? 'Canal cleaned' : 'Root canal done', clot: 'Clot cleared' }[L.op];
   $('card-time').textContent = `${t.toFixed(1)} s`;
   $('card-best').textContent = prev && prev.t < t ? `Best ${prev.t.toFixed(1)} s` : 'New best';
   $('card-stars').innerHTML = starRow(stars);
-  $('card-extra').textContent = L.clot ? `${state.caught} pieces caught, ${state.missed} escaped` : state.hits ? `${state.hits} white blood cell bump${state.hits > 1 ? 's' : ''}` : 'No bumps';
+  $('card-extra').textContent = { clot: `${state.caught} pieces caught, ${state.missed} escaped`, biopsy: `${state.done_n} of ${nT} samples`, deliver: `${state.done_n} of ${nT} tumors · ${state.ammo} capsules left`, scrub: `${Math.round(cleanFrac() * 100)}% of the biofilm cleared` }[L.op];
   const d = L.par - t;
   $('card-fact').textContent = d >= 0 ? `${d.toFixed(1)} s under par.` : `${(-d).toFixed(1)} s over par. Three stars at ${L.par} s.`;
-  $('card-extra').textContent += state.snaps ? ` · ${state.snaps} snap${state.snaps > 1 ? 's' : ''}` : '';
+  if (L.op === 'clot' && state.snaps) $('card-extra').textContent += ` · ${state.snaps} snap${state.snaps > 1 ? 's' : ''}`;
   $('card-next').textContent = state.chain && state.level < LEVELS.length - 1 ? 'Next stage' : state.chain ? 'See results' : 'Back to map';
   show('card');
   Audio.cardOpen();
@@ -866,7 +1065,7 @@ function nextStage() {
   $('end-stars').innerHTML = starRow(st, LEVELS.length * 3);
   $('end-sum').textContent = `${st} of ${LEVELS.length * 3} stars`;
   $('end-best').textContent = prev && prev < tot ? `Best run ${prev.toFixed(1)} s` : 'New best run';
-  state.shareText = `I cleared a stroke clot in Tiny Surgeon in ${tot.toFixed(1)} s with ${st}/${LEVELS.length * 3} stars.`;
+  state.shareText = `I did four micro-surgeries in Tiny Surgeon in ${tot.toFixed(1)} s with ${st}/${LEVELS.length * 3} stars.`;
   loadLevel(3, true); state.restored = true; state.hp = 0; clotMat.userData.uDissolve.value = 1.05;
   state.mode = 'title';
   show('end');
@@ -891,7 +1090,7 @@ function renderMap() {
     box.appendChild(el);
   });
   const done = LEVELS.every((_, i) => Save.best(i));
-  $('play').textContent = done ? 'Run all four again' : Save.best(0) ? 'Run all four' : 'Begin procedure';
+  $('play').textContent = done ? 'All four again' : Save.best(0) ? 'All four in a row' : 'Begin';
 }
 
 function startLevel(i) {
@@ -981,7 +1180,7 @@ function applyTier() {
 function precompile() {
   const stage = new THREE.Group();
   for (const m of [wallMat, rbcMat, valveMat, clotMat, wbcMat, fragMat]) { const o = new THREE.Mesh(wbcGeo, m); o.position.copy(camera.position); stage.add(o); }
-  stage.add(new THREE.InstancedMesh(RBC_GEO, rbcMat, 1));
+  stage.add(new THREE.InstancedMesh(RBC_GEO, rbcMat, 1), new THREE.Sprite(pelletMat), new THREE.Sprite(beaconMat));
   scene.add(stage);
   renderer.compile(scene, camera);
   scene.remove(stage);
@@ -1032,7 +1231,7 @@ function loop(now) {
 }
 
 // test hooks
-window.__ts = { state, input, LEVELS, startLevel, finishLevel, nextStage, frags: () => frags, renderer, step: (h) => { physics(h); visuals(h); },
+window.__ts = { state, input, LEVELS, cleanFrac: () => cleanFrac(), startLevel, finishLevel, nextStage, frags: () => frags, renderer, step: (h) => { physics(h); visuals(h); },
   hide: () => { rbc.visible = false; motes.visible = false; beam.visible = false; } };
 
 Audio.setMuted(!Save.settings.sound);

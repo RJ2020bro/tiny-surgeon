@@ -8,7 +8,8 @@ export const ROUTE = [
   [0.40, 0.95], [0.41, 0.86], [0.43, 0.76], [0.47, 0.66], [0.49, 0.58], [0.51, 0.52], // leg -> femoral -> iliac -> vena cava -> heart
   [0.50, 0.47], [0.47, 0.43], [0.455, 0.38], [0.45, 0.33], [0.44, 0.27], // arch -> common carotid -> internal carotid -> MCA
 ];
-export const STAGE_AT = [[0.41, 0.86], [0.465, 0.42], [0.452, 0.355], [0.43, 0.26]];
+export const STAGE_AT = [[0.37, 0.635], [0.41, 0.515], [0.455, 0.338], [0.43, 0.26]]; // colon, liver, molar, brain
+const COLON = [[0.37, 0.71], [0.36, 0.63], [0.365, 0.56], [0.39, 0.545], [0.45, 0.565], [0.52, 0.572], [0.6, 0.55], [0.635, 0.545], [0.645, 0.6], [0.635, 0.68], [0.59, 0.72], [0.54, 0.71], [0.505, 0.745]];
 
 function box(W, H) {
   // portrait: body fills height; landscape: body column sits right of centre
@@ -65,8 +66,6 @@ function drawVessels(ctx, P, U, s, pass) {
   tree([0.41, 0.86], 2.4, 0.08, 0.008, 4); tree([0.43, 0.76], 2.8, 0.09, 0.009, 4); tree([0.57, 0.86], 0.7, 0.08, 0.008, 4); tree([0.55, 0.76], 0.3, 0.09, 0.009, 4);
   tree([0.28, 0.48], 2.0, 0.06, 0.006, 3); tree([0.72, 0.48], 1.1, 0.06, 0.006, 3); tree([0.4, 0.6], 2.6, 0.05, 0.006, 4); tree([0.61, 0.6], 0.5, 0.05, 0.006, 4);
   tree([0.51, 0.55], 0.4, 0.07, 0.008, 4); tree([0.48, 0.6], 2.6, 0.07, 0.008, 4); tree([0.5, 0.64], 0.2, 0.06, 0.007, 4);
-  // the narrowing: a visible waist in the internal carotid
-  if (pass) { const [x, y] = P([0.452, 0.355]); ctx.fillStyle = '#b4b2ab'; ctx.beginPath(); ctx.ellipse(x - U * 0.012, y, U * 0.006, U * 0.012, 0, 0, Math.PI * 2); ctx.ellipse(x + U * 0.012, y, U * 0.006, U * 0.012, 0, 0, Math.PI * 2); ctx.fill(); }
 }
 
 export function drawAngio(canvas) {
@@ -84,6 +83,23 @@ export function drawAngio(canvas) {
   ctx.beginPath(); ctx.ellipse(...P([0.47, 0.22]), U * 0.17, U * 0.2, 0, 0, Math.PI * 2); ctx.fill();
   for (let i = 0; i < 16; i++) { const [x, y] = P([0.5, 0.36 + i * 0.022]); ctx.fillRect(x - U * 0.025, y, U * 0.05, U * 0.022); }
   ctx.beginPath(); ctx.ellipse(...P([0.49, 0.7]), U * 0.2, U * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+  // teeth: a bright arch of enamel at the jaw
+  for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 2.2, [x, y] = P([0.47 + Math.sin(a) * 0.055, 0.345 - Math.cos(a) * 0.012]);
+    ctx.fillStyle = 'rgba(255,255,255,0.26)'; ctx.beginPath(); ctx.ellipse(x, y, U * 0.011, U * 0.016, a * 0.4, 0, Math.PI * 2); ctx.fill(); }
+  // liver: a soft blush of contrast in the tissue
+  ctx.fillStyle = 'rgba(40,36,32,0.13)';
+  ctx.beginPath(); ctx.ellipse(...P([0.42, 0.505]), U * 0.13, U * 0.055, -0.25, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(...P([0.4, 0.515]), U * 0.08, U * 0.05, 0.3, 0, Math.PI * 2); ctx.fill();
+  // colon: a barium-filled loop with haustral notches
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(46,42,38,0.2)'; vessel(ctx, COLON.map(P), U * 0.07, U * 0.055);
+  ctx.strokeStyle = 'rgba(46,42,38,0.16)'; vessel(ctx, COLON.map(P), U * 0.045, U * 0.035);
+  ctx.strokeStyle = 'rgba(205,203,196,0.35)'; ctx.lineWidth = U * 0.006;
+  for (let i = 0; i < COLON.length - 1; i++) for (let k = 0; k < 3; k++) {
+    const t = k / 3, a = COLON[i], b = COLON[i + 1], x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+    const dx = b[0] - a[0], dy = (b[1] - a[1]) * 1.25, l = Math.hypot(dx, dy) || 1, [px, py] = P([x, y]);
+    ctx.beginPath(); ctx.moveTo(px - (dy / l) * U * 0.03, py + (dx / l) * U * 0.03); ctx.lineTo(px + (dy / l) * U * 0.03, py - (dx / l) * U * 0.03); ctx.stroke();
+  }
 
   // soft halo (drawn small, then scaled up = cheap blur) under a sharp pass, so vessels read as contrast in tissue
   const q = 0.2, hc = document.createElement('canvas'); hc.width = Math.ceil(W * q); hc.height = Math.ceil(H * q);

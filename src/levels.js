@@ -1,5 +1,6 @@
-// Four short stages, about a minute each. Flow speeds and sizes are scaled for play;
-// the shape of the physics (wall-slow flow, heartbeat pulses, faster jets in narrowings) is real.
+// Four operations, each based on something soft or magnetic microrobots have been built and tested for.
+// Sizes and speeds are scaled for play; the shape of the physics (wall-slow flow, heartbeat surges,
+// peristaltic squeezes) is real.
 const wind = (n, len, amp, seed) => {
   const pts = [];
   for (let i = 0; i <= n; i++) {
@@ -9,85 +10,69 @@ const wind = (n, len, amp, seed) => {
   return pts;
 };
 
+// look: wall/lesion colours are linear RGB multipliers on the cell texture; the rest are hex colours.
 export const LEVELS = [
   {
-    id: 'vein', name: 'Leg vein', place: 'Popliteal vein, behind the knee',
-    points: wind(10, 56, 1.6, 0.4), R: 1.0, umax: 3.6, thrust: 3.0, pulse: 'breath', fog: 0.085,
-    valves: [20, 38], plaques: [], par: 34,
-    hints: [
-      { s: 1.6, text: 'Drag anywhere to steer. Blood pushes you back.', dur: 4.5 },
-      { s: 7, text: 'Flow is slowest near the wall. Hug it.', dur: 4.5 },
-      { s: 15, text: 'Vein valves open when the flow surges. Slip through the slit at its edge.', dur: 5 },
-    ],
-    wbc: [],
-    quiz: [
-      { q: 'Where in a blood vessel does blood flow slowest?', a: ['Right next to the wall', 'In the very center', 'It is the same everywhere'], ok: 0,
-        why: 'Blood sticks to the wall (the no-slip condition), so speed rises from zero at the wall to a peak in the center.' },
-      { q: 'What do the valves in leg veins do?', a: ['Stop blood from flowing backward', 'Pump blood up to the heart', 'Filter out clots'], ok: 0,
-        why: 'Muscles squeeze the veins and the one-way valves keep blood moving toward the heart instead of pooling in the legs.' },
-    ],
-    fact: 'Blood in a vessel moves fastest in the middle and almost stops at the wall. Real microrobots use this: a 2021 swarm rolled upstream by staying against the vessel wall (Ahmed et al., Nature Machine Intelligence).',
-  },
-  {
-    id: 'artery', name: 'Heartbeat', place: 'Common carotid artery',
-    points: wind(11, 60, 1.4, 2.1), R: 1.1, umax: 2.6, thrust: 3.0, pulse: 'heart', beat: 1.0, fog: 0.075,
-    valves: [],
-    // plaque pairs leave only a thin gap, so you must cross mid-vessel between beats
+    id: 'biopsy', op: 'biopsy', name: 'Biopsy', place: 'Colon · three polyps to sample', action: 'GRAB',
+    points: wind(10, 52, 1.8, 0.4), R: 1.25, umax: 3.2, thrust: 2.6, pulse: 'peri', fog: 0.06,
+    folds: { period: 3.4, depth: 0.15 },
+    look: { wall: [0.85, 0.44, 0.37], lesion: [0.5, 0.08, 0.13], done: [1.0, 0.72, 0.62], fog: 0x260c08, bg: 0x0e0504, sky: 0xd07a66, ground: 0x2e0c08, fill: 0xffa488, rbc: false, skin: 'mucosa', tex: 1, bumpy: 0.5 },
     plaques: [
-      { s: 11, a: 0.3, h: 0.55, w: 1.5, p: 1.5 }, { s: 11, a: 3.44, h: 0.45, w: 1.5, p: 1.5 },
-      { s: 20, a: 1.9, h: 0.6, w: 1.7, p: 1.5 }, { s: 20, a: 5.0, h: 0.5, w: 1.7, p: 1.5 },
-      { s: 29, a: 4.0, h: 0.58, w: 1.6, p: 1.5 }, { s: 29, a: 0.9, h: 0.5, w: 1.6, p: 1.5 },
-      { s: 38, a: 2.6, h: 0.6, w: 1.8, p: 1.5 }, { s: 38, a: 5.7, h: 0.52, w: 1.8, p: 1.5 },
-      { s: 47, a: 0.0, h: 0.58, w: 1.6, p: 1.5 }, { s: 47, a: 3.1, h: 0.55, w: 1.6, p: 1.5 },
+      { s: 12, a: 0.7, h: 0.3, w: 0.42, p: 8, t: 'polyp' },
+      { s: 24, a: 3.7, h: 0.32, w: 0.42, p: 8, t: 'polyp' },
+      { s: 37, a: 2.0, h: 0.3, w: 0.42, p: 8, t: 'polyp' },
     ],
-    par: 36,
+    wbc: [], par: 34,
     hints: [
-      { s: 1.6, text: 'Arteries pulse. Each heartbeat sends a surge down the vessel.', dur: 4.5 },
-      { s: 8, text: 'Yellow plaque forces you off the wall. Cross it between beats.', dur: 5 },
+      { s: 1.6, text: 'Drag anywhere to steer.', dur: 3.5 },
+      { s: 6, text: 'Squeeze waves roll toward you. Hug the wall to ride them out.', dur: 4.5 },
+      { s: 9.5, text: 'Touch the polyp in the ring and hold Grab to take a sample.', dur: 5 },
     ],
-    wbc: [{ s: 16, a: 2.2 }, { s: 33, a: 5.4 }, { s: 42, a: 1.4 }],
-    quiz: [
-      { q: 'Why does blood in an artery surge in pulses?', a: ['Each heartbeat pushes out a burst of blood', 'Breathing squeezes the arteries', 'Valves inside arteries open and close'], ok: 0,
-        why: 'The left ventricle ejects blood in systole, then flow slows in diastole. That rhythm is the pulse you feel in your wrist.' },
-      { q: 'What is arterial plaque mostly made of?', a: ['Fats, cholesterol and immune cells', 'Clotted red blood cells', 'Muscle from exercise'], ok: 0,
-        why: 'Atherosclerotic plaque builds up from cholesterol-rich fats and the immune cells that swallow them. If it ruptures, a clot can form.' },
-    ],
-    fact: 'Artery flow is pulsatile: a fast surge each heartbeat, then a slow stretch. The yellow bumps are atherosclerotic plaque, fatty deposits that narrow arteries and can start the clots behind strokes.',
   },
   {
-    id: 'narrow', name: 'The narrowing', place: 'Internal carotid stenosis',
-    points: wind(10, 54, 1.2, 4.2), R: 0.95, umax: 2.6, thrust: 3.0, pulse: 'heart', beat: 1.05, base: 0.3, fog: 0.08,
-    valves: [], plaques: [{ s: 14, a: 2.2, h: 0.35, w: 1.5 }],
-    sten: { s0: 24, len: 9, r: 0.4, ramp: 3 }, fold: true, par: 40,
+    id: 'deliver', op: 'deliver', name: 'Drug drop', place: 'Liver artery · four tumors', action: 'RELEASE', ammo: 8,
+    points: wind(11, 56, 1.4, 2.1), R: 1.05, umax: 2.6, thrust: 2.8, pulse: 'heart', beat: 1.0, fog: 0.075,
+    look: { wall: [0.42, 0.085, 0.06], lesion: [0.55, 0.36, 0.5], done: [0.25, 0.95, 0.78], fog: 0x1a0302, bg: 0x0b0101, sky: 0x8a2418, ground: 0x2a0504, fill: 0xff7a5c, rbc: true },
+    plaques: [
+      { s: 13, a: 0.4, h: 0.38, w: 1.0, p: 2, t: 'tumor' },
+      { s: 24, a: 2.6, h: 0.42, w: 1.1, p: 2, t: 'tumor' },
+      { s: 35, a: 4.6, h: 0.4, w: 1.0, p: 2, t: 'tumor' },
+      { s: 46, a: 1.4, h: 0.44, w: 1.1, p: 2, t: 'tumor' },
+    ],
+    wbc: [{ s: 19, a: 4.0 }, { s: 40, a: 0.2 }], par: 38,
     hints: [
-      { s: 1.6, text: 'Hold Fold to compress the robot. Let go and it snaps forward.', dur: 5 },
-      { s: 17, text: 'Ahead the artery narrows. Blood speeds up to squeeze through.', dur: 4.5 },
-      { s: 23.5, text: 'Snap between heartbeats to climb the jet.', dur: 4 },
+      { s: 1.6, text: 'Each heartbeat sends a surge of blood at you.', dur: 4 },
+      { s: 7, text: 'Tap Release to fire a drug capsule at the tumor ahead.', dur: 4.5 },
+      { s: 10.5, text: 'The surge blows capsules back. Fire from near the wall, between beats.', dur: 5 },
     ],
-    wbc: [{ s: 9, a: 4.4 }],
-    quiz: [
-      { q: 'An artery narrows to half its width. Roughly how fast does blood move through it?', a: ['About 4 times faster', 'About 2 times faster', 'Half as fast'], ok: 0,
-        why: 'The same volume per second has to pass a quarter of the area (area goes with width squared), so it moves about four times faster.' },
-      { q: 'What is a narrowed section of artery called?', a: ['A stenosis', 'An aneurysm', 'An embolism'], ok: 0,
-        why: 'Stenosis means narrowing. An aneurysm is a bulge, and an embolism is something carried in the blood that blocks a vessel.' },
-    ],
-    fact: 'When an artery narrows, the same blood has to pass through a smaller hole, so it speeds up. Halve the width and the flow runs about four times faster. Your robot is a Kresling origami tube: folding it stores energy like a spring.',
   },
   {
-    id: 'clot', name: 'The clot', place: 'Middle cerebral artery',
+    id: 'canal', op: 'scrub', name: 'Root canal', place: 'Lower molar · infected root', action: 'SPIN',
+    points: wind(9, 40, 2.2, 4.2), R: 0.6, umax: 0.35, thrust: 2.0, pulse: 'none', base: 1, fog: 0.07,
+    sten: { s0: 30, len: 20, r: 0.36, ramp: 10 },
+    look: { wall: [0.74, 0.62, 0.46], lesion: [0.42, 0.5, 0.12], done: [0.74, 0.62, 0.46], fog: 0x15110a, bg: 0x070503, sky: 0xf0dcc0, ground: 0x30261a, fill: 0xffe6c4, rbc: false, skin: 'dentin', tex: 1, bumpy: 0.5 },
+    plaques: [],
+    biofilm: [
+      { s: 5, a: 0.0, w: 2.2, span: 1.3 }, { s: 9, a: 3.0, w: 2.6, span: 1.6 }, { s: 14, a: 1.6, w: 2.2, span: 1.2 },
+      { s: 18, a: 4.6, w: 3.0, span: 1.8 }, { s: 23, a: 0.8, w: 2.4, span: 1.4 }, { s: 27, a: 3.6, w: 2.6, span: 1.5 },
+      { s: 32, a: 5.6, w: 2.4, span: 1.6 },
+    ],
+    wbc: [], par: 42,
+    hints: [
+      { s: 1.4, text: 'Green slime is bacterial biofilm. Steer against it to scrub it off.', dur: 5 },
+      { s: 7, text: 'Hold Spin to scrub faster. You slow down while spinning.', dur: 4.5 },
+      { s: 26, text: 'The canal narrows toward the root tip.', dur: 3.5 },
+    ],
+  },
+  {
+    id: 'clot', op: 'clot', name: 'The clot', place: 'Brain artery · stroke', action: 'DRILL',
     points: wind(8, 40, 1.0, 5.6), R: 0.78, umax: 1.4, thrust: 2.8, pulse: 'heart', beat: 1.0, fog: 0.09,
-    valves: [], plaques: [{ s: 10, a: 1.0, h: 0.3, w: 1.4 }, { s: 19, a: 4.0, h: 0.32, w: 1.4 }],
+    look: { wall: [0.42, 0.085, 0.06], lesion: [0.8, 0.55, 0.22], done: [0.8, 0.55, 0.22], fog: 0x1a0302, bg: 0x0b0101, sky: 0x8a2418, ground: 0x2a0504, fill: 0xff7a5c, rbc: true },
+    plaques: [{ s: 10, a: 1.0, h: 0.3, w: 1.4 }, { s: 19, a: 4.0, h: 0.32, w: 1.4 }],
     clot: { s: 34 }, fold: true, par: 52,
     hints: [
-      { s: 1.6, text: 'A clot is blocking blood to part of the brain. Reach it fast.', dur: 4.5 },
+      { s: 1.6, text: 'A clot is cutting off blood to the brain. Get there fast.', dur: 4.5 },
     ],
     wbc: [{ s: 14, a: 3.0 }, { s: 24, a: 0.4 }],
-    quiz: [
-      { q: 'What causes an ischemic stroke?', a: ['A blocked blood vessel in the brain', 'Bleeding inside the brain', 'Low blood sugar'], ok: 0,
-        why: 'About 87% of strokes are ischemic: a clot cuts off blood flow. The rest are hemorrhagic, caused by bleeding.' },
-      { q: 'Why catch the pieces that break off a clot?', a: ['They can lodge in smaller vessels downstream', 'They grow back into the clot', 'They make the robot heavier'], ok: 0,
-        why: 'Fragments become emboli that flow into smaller branches and can block them, which is a known risk in real clot removal.' },
-    ],
-    fact: 'This is an ischemic stroke: a clot cuts off blood to brain tissue. Doctors remove clots with catheters and clot-dissolving drugs. Researchers are testing magnetic microrobots that spin against a clot to break it up.',
   },
 ];

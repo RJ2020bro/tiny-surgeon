@@ -55,3 +55,54 @@ export function makeCellNormalMap(S = 512) {
   const color = new THREE.CanvasTexture(cc);
   return { normal, color };
 }
+
+// Gut lining and tooth dentin, built the same way (tileable height field -> normal + colour maps).
+// mucosa: smooth wet surface pitted with crypt openings and a faint capillary net.
+// dentin: ivory with fine tubules running along the canal and growth lines across it.
+export function makeTissueMaps(kind, S = 512) {
+  let seed = kind === 'mucosa' ? 911 : 4242;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const GX = kind === 'mucosa' ? 22 : 40, GY = kind === 'mucosa' ? 14 : 26;
+  const pts = [];
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) pts.push([(i + 0.2 + rnd() * 0.6) / GX, (j + 0.2 + rnd() * 0.6) / GY, rnd()]);
+  const H = new Float32Array(S * S), C = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S, ci = Math.floor(u * GX), cj = Math.floor(v * GY);
+    let d1 = 9, id = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ii = (ci + di + GX) % GX, jj = (cj + dj + GY) % GY, p = pts[jj * GX + ii];
+      const px = p[0] + Math.floor((ci + di) / GX), py = p[1] + Math.floor((cj + dj) / GY);
+      const dx = (px - u) * GX, dy = (py - v) * GY, d = dx * dx + dy * dy;
+      if (d < d1) { d1 = d; id = jj * GX + ii; }
+    }
+    const T = Math.PI * 2;
+    if (kind === 'mucosa') {
+      const pit = Math.exp(-d1 / 0.05);
+      const cap = Math.pow(Math.abs(Math.sin(u * T * 7 + Math.sin(v * T * 3) * 2.2) * Math.sin(v * T * 5 + Math.sin(u * T * 4) * 1.7)), 0.25);
+      H[y * S + x] = -pit * 0.7 + Math.sin(u * T * 3 + v * T * 2) * 0.05;
+      C[y * S + x] = 1 - pit * 0.35 - (1 - cap) * 0.12 + pts[id][2] * 0.05;
+    } else {
+      const tub = Math.sin(u * T * 64 + Math.sin(v * T * 2) * 3) * 0.5 + 0.5;
+      const growth = Math.sin(v * T * 9 + Math.sin(u * T * 3) * 1.5) * 0.5 + 0.5;
+      const dot = Math.exp(-d1 / 0.02);
+      H[y * S + x] = tub * 0.08 + growth * 0.12 - dot * 0.4;
+      C[y * S + x] = 0.9 + growth * 0.08 - dot * 0.25 + pts[id][2] * 0.04 - tub * 0.03;
+    }
+  }
+  const nc = document.createElement('canvas'); nc.width = nc.height = S;
+  const cc = document.createElement('canvas'); cc.width = cc.height = S;
+  const nctx = nc.getContext('2d'), cctx = cc.getContext('2d');
+  const nimg = nctx.createImageData(S, S), cimg = cctx.createImageData(S, S);
+  const k = kind === 'mucosa' ? 1.6 : 1.2;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x;
+    let nx = (H[y * S + ((x - 1 + S) % S)] - H[y * S + ((x + 1) % S)]) * k, ny = (H[((y - 1 + S) % S) * S + x] - H[((y + 1) % S) * S + x]) * k, nz = 1;
+    const l = Math.hypot(nx, ny, nz);
+    nimg.data[i * 4] = (nx / l * 0.5 + 0.5) * 255; nimg.data[i * 4 + 1] = (ny / l * 0.5 + 0.5) * 255; nimg.data[i * 4 + 2] = (nz / l * 0.5 + 0.5) * 255; nimg.data[i * 4 + 3] = 255;
+    const c = Math.min(1, Math.max(0, C[i]));
+    const r = kind === 'mucosa' ? c : c, g = kind === 'mucosa' ? c * (0.92 + 0.08 * c) : c * 0.98, b = kind === 'mucosa' ? c * (0.9 + 0.1 * c) : c * 0.94;
+    cimg.data[i * 4] = r * 255; cimg.data[i * 4 + 1] = g * 255; cimg.data[i * 4 + 2] = b * 255; cimg.data[i * 4 + 3] = 255;
+  }
+  nctx.putImageData(nimg, 0, 0); cctx.putImageData(cimg, 0, 0);
+  return { normal: new THREE.CanvasTexture(nc), color: new THREE.CanvasTexture(cc) };
+}
