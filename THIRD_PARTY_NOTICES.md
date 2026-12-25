@@ -7,3 +7,7 @@ game.js bundles **three.js** (r170), MIT License, Copyright © 2010-2024 three.j
 - Big Shoulders Display, by Patric King. SIL Open Font License 1.1.
 - Atkinson Hyperlegible, by the Braille Institute of America. SIL Open Font License 1.1.
 - Spline Sans Mono, by Eben Sorkin and Mirko Velimirović. SIL Open Font License 1.1.
+
+## Music
+
+Public domain tracks by Kevin MacLeod and Bryan Teoh via FreePD.com. See CREDITS.md.

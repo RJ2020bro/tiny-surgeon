@@ -782,7 +782,7 @@ addEventListener('keydown', (e) => {
   if (state.mode === 'play') { if (e.code === 'Digit1') setForm('swim'); if (e.code === 'Digit2') setForm('stream'); if (e.code === 'Digit3') setForm('scaffold'); }
 });
 addEventListener('keyup', (e) => { input.keys[e.code] = false; });
-document.addEventListener('visibilitychange', () => { if (document.hidden && state.mode === 'play') togglePause(); });
+document.addEventListener('visibilitychange', () => { Audio.pauseMusic(document.hidden); if (document.hidden && state.mode === 'play') togglePause(); });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // ---------- resize / loop ----------

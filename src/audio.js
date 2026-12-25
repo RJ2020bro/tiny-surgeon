@@ -76,19 +76,50 @@ function schedule() {
     step++; nextT += st;
   }
 }
+
+// Recorded music (public domain, from the FreePD library via SoundSafari/CC0-1.0-Music; see CREDITS.md).
+// Loaded only when a stage starts, so boot stays light. Two <audio> elements cross-fade through Web Audio gains
+// (iOS ignores element.volume). The sequencer above is only a fallback if a file fails to load.
+const TRACKS = ['deep-tones', 'meditating-beat', 'aquarium', 'experimental-test-subject', 'driving-concern', 'drop-point'];
+const decks = []; let deckOn = 0, curTrack = -1, useSeq = false;
+function deck(i) {
+  if (decks[i]) return decks[i];
+  const el = new window.Audio(); el.loop = true; el.preload = 'none'; el.setAttribute('playsinline', '');
+  const g = ctx.createGain(); g.gain.value = 0;
+  try { ctx.createMediaElementSource(el).connect(g); } catch (e) { /* already wired */ }
+  g.connect(master);
+  el.addEventListener('error', () => { if (decks[deckOn] && decks[deckOn].el === el) { useSeq = true; } });
+  return (decks[i] = { el, g });
+}
+function playTrack(k) {
+  if (k === curTrack) return; curTrack = k;
+  const t = ctx.currentTime, old = decks[deckOn];
+  if (old) { old.g.gain.setTargetAtTime(0, t, 0.5); const el = old.el; setTimeout(() => { if (decks[deckOn].el !== el) el.pause(); }, 2500); }
+  deckOn = 1 - deckOn; const d = deck(deckOn);
+  d.el.src = 'music/' + TRACKS[k] + '.mp3'; d.el.currentTime = 0;
+  const pr = d.el.play(); if (pr && pr.catch) pr.catch(() => {});
+  d.g.gain.cancelScheduledValues(t); d.g.gain.setValueAtTime(0, t); d.g.gain.setTargetAtTime(musicOn ? (k ? 0.55 : 0.45) : 0, t + 0.1, 0.6);
+  useSeq = false;
+}
+
 export const Audio = {
   music(stage) {
     if (!ctx) return; ensureMusic();
     song = stage < 0 ? 0 : 1 + (stage % 5); step = 0; bar = -1; nextT = ctx.currentTime + 0.4; playingNow = stage >= 0;
-    mus.out.gain.setTargetAtTime(!musicOn ? 0 : stage < 0 ? 0.32 : 0.4, ctx.currentTime, 0.6);
+    playTrack(stage < 0 ? 0 : 1 + (stage % 5));
+    mus.out.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
   },
-  setMusic(on) { musicOn = on; if (mus) mus.out.gain.setTargetAtTime(on ? 0.4 : 0, ctx.currentTime, 0.3); },
+  setMusic(on) {
+    musicOn = on; if (!ctx) return; const t = ctx.currentTime;
+    const d = decks[deckOn]; if (d) { d.g.gain.setTargetAtTime(on ? 0.5 : 0, t, 0.3); if (on && d.el.paused) d.el.play().catch(() => {}); }
+    if (mus) mus.out.gain.setTargetAtTime(on && useSeq ? 0.4 : 0, t, 0.3);
+  },
+  pauseMusic(p) { const d = decks[deckOn]; if (d) { if (p) d.el.pause(); else if (musicOn) d.el.play().catch(() => {}); } },
   setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.7; },
   start() {
     if (ctx) { ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ctx = new AC();
-    setTimeout(() => { if (!mus) Audio.music(-1); }, 50);
     master = ctx.createGain(); master.gain.value = muted ? 0 : 0.7; master.connect(ctx.destination);
     // brown noise for the flow
     const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
@@ -97,11 +128,12 @@ export const Audio = {
     flowFilter = ctx.createBiquadFilter(); flowFilter.type = 'lowpass'; flowFilter.frequency.value = 300; flowFilter.Q.value = 0.7;
     flowGain = ctx.createGain(); flowGain.gain.value = 0;
     src.connect(flowFilter).connect(flowGain).connect(master); src.start();
+    Audio.music(-1);
   },
   update(state, L) {
     if (!ctx || !L) return;
     const t = ctx.currentTime;
-    if (mus && musicOn) schedule();
+    if (mus && musicOn && useSeq) { mus.out.gain.setTargetAtTime(0.4, t, 0.5); schedule(); }
     if (mus) mus.lp.frequency.setTargetAtTime(state.mode === 'play' ? 1500 + state.pulse * 900 : 2200, t, 0.1);
     const active = state.mode === 'play';
     const p = state.pulse * (state.restored ? 1.6 : 1);
