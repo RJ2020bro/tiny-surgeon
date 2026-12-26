@@ -68,6 +68,7 @@ const SCENES = [
       console.log(JSON.stringify({ tier, scene: sc.name, s: +at.toFixed(2), ...rest }));
       if (jpg) console.log(`JPEG ${tier}-${sc.name} ${jpg}`);
       if (!info.gfx || info.gfx.tier !== tier) problems.push(`${tier}/${sc.name}: tier is ${info.gfx && info.gfx.tier}`);
+      if (tier !== 'low' && !(info.gfx && info.gfx.post && info.gfx.bloom)) problems.push(`${tier}/${sc.name}: post chain is off`);
       if (info.mean < 3 || info.lit < 0.05) problems.push(`${tier}/${sc.name}: frame is nearly black (mean ${info.mean.toFixed(1)}, lit ${(info.lit * 100).toFixed(1)}%)`);
     }
     for (const m of bad) problems.push(`${tier}: ${m}`);

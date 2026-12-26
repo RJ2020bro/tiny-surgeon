@@ -42,6 +42,10 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.35;
+// the post chain and the valve mirror render into half-float targets; without float colour buffers they fall back
+// to the direct path (PBR materials stay)
+if (TIER.post && !(renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))))
+  Object.assign(TIER, { post: false, refl: 0, msaa: 0 });
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, 0.03, 30);
 scene.fog = new THREE.FogExp2(0x1a0302, 0.08);
