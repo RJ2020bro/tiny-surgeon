@@ -68,6 +68,21 @@ envScene.add(new THREE.Mesh(new THREE.SphereGeometry(5, 24, 12), new THREE.Shade
   fragmentShader: `varying vec3 vD; void main(){ float ring = exp(-pow(vD.z*2.2,2.0)); vec3 c = mix(vec3(0.05,0.004,0.003), vec3(0.75,0.12,0.08), ring) + vec3(2.2,1.8,1.5) * pow(max(0.0, vD.z), 24.0); gl_FragColor = vec4(c, 1.0); }` })));
 const envTex = FLOAT_RT ? new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture : null;
 
+// ---------- glint cap: bloom is for things that give off light ----------
+// Under the headlight, glossy robot facets throw glints tens of times over the bloom threshold, and wet tissue,
+// clearcoat and the Phong pickup shells can cross it too; any of them would flare. While bloom is on, every lit
+// surface's outgoing light is capped under the threshold (BLOOM_THRESHOLD in gfx.js). ACES maps both to near
+// white, so the glint itself barely changes; only emitters (lenses, rings, sparks) reach the bloom.
+const glintCap = { value: 1e4 };
+const GLINT_CAP = 'outgoingLight *= min(1.0, uGlintCap / max(luminance(outgoingLight), 1e-4));\n#include <opaque_fragment>';
+function capGlints(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uGlintCap = glintCap;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlintCap;').replace('#include <opaque_fragment>', GLINT_CAP);
+  };
+  return m;
+}
+
 // ---------- tissue shading: wrap-lit subsurface glow, heartbeat swell, collapsing wall ----------
 const MAXC = 4;
 const uniformsShared = {
@@ -76,7 +91,7 @@ const uniformsShared = {
 };
 function tissue(m, wall = false) {
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniformsShared);
+    Object.assign(sh.uniforms, uniformsShared); sh.uniforms.uGlintCap = glintCap;
     if (wall) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>\nuniform float uPulse, uR; uniform vec3 uCol[${MAXC}]; attribute float sArc;`)
@@ -86,7 +101,8 @@ function tissue(m, wall = false) {
           transformed += normal * (cz * uR - uPulse * 0.04);`);
     }
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform vec3 uWrap;`)
+      .replace('#include <common>', `#include <common>\nuniform vec3 uWrap; uniform float uGlintCap;`)
+      .replace('#include <opaque_fragment>', GLINT_CAP)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if NUM_SPOT_LIGHTS > 0
         {
@@ -287,18 +303,6 @@ const botMat = LITE
     normalMap: metal.normal, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: metal.orm, metalnessMap: metal.orm, aoMap: metal.orm, aoMapIntensity: 0.6,
     envMap: envTex, envMapIntensity: 1.3, flatShading: true, side: THREE.DoubleSide,
     ...(TIER.phys ? { clearcoat: 0.35, clearcoatRoughness: 0.18, iridescence: 0.5, iridescenceIOR: 1.6, iridescenceThicknessRange: [200, 420] } : {}) });
-// Bloom is for things that give off light. Under the headlight, glossy robot facets (and the Phong pickup shells)
-// throw glints tens of times over the bloom threshold, which would flare the whole swarm. While bloom is on, their
-// outgoing light is capped just under the threshold; ACES maps both to near white, so the glint itself barely changes.
-const glintCap = { value: 1e4 };
-function capGlints(m) {
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uGlintCap = glintCap;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlintCap;')
-      .replace('#include <opaque_fragment>', 'outgoingLight *= min(1.0, uGlintCap / max(luminance(outgoingLight), 1e-4));\n#include <opaque_fragment>');
-  };
-  return m;
-}
 if (!LITE) capGlints(botMat);
 const bots = new THREE.InstancedMesh(SHELL.shell, botMat, MAX_BOTS + 8); bots.frustumCulled = false; world.add(bots);
 let lensGeo = new THREE.CircleGeometry(0.03, 14); lensGeo.translate(0, 0, SHELL.half + 0.003);
@@ -307,7 +311,7 @@ if (!LITE) {
   // the front lenses, so the swarm carries a faint glow under bloom
   const tail = new THREE.CircleGeometry(0.009, 10); tail.rotateY(Math.PI); tail.translate(0, 0, -SHELL.half - 0.004);
   const tint = (g, r, gg, b) => { const c = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < c.length; i += 3) { c[i] = r; c[i + 1] = gg; c[i + 2] = b; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
-  lensGeo = mergeGeometries([tint(lensGeo, 1, 1, 1), tint(tail, 0.5, 0.36, 0.22)]);
+  lensGeo = mergeGeometries([tint(lensGeo, 1, 1, 1), tint(tail, 0.56, 0.4, 0.25)]);
 }
 const lenses = new THREE.InstancedMesh(lensGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 3.6, 3.1), vertexColors: !LITE }), MAX_BOTS + 8); lenses.frustumCulled = false; world.add(lenses);
 function setFinish(id) {
@@ -448,8 +452,8 @@ const sparks = new THREE.Points(sparkGeo, sparkMat); sparks.frustumCulled = fals
 let sparkHead = 0, sparksLive = 0;
 let GLOW = 1; // > 1 while bloom is on: targets, pickup rings and sparks are pushed past the bloom threshold
 function setGlow(on) {
-  GLOW = on ? 2.8 : 1;
-  ringMat.color.setHex(0xf2b84a).multiplyScalar(GLOW); goalMat.color.setHex(0x7affd8).multiplyScalar(on ? 2.3 : 1);
+  GLOW = on ? 3.15 : 1;
+  ringMat.color.setHex(0xf2b84a).multiplyScalar(GLOW); goalMat.color.setHex(0x7affd8).multiplyScalar(on ? 2.6 : 1);
 }
 function burst(pos, n = 14, speed = 1.2, color = 0xffd2b8) {
   sparkMat.color.setHex(color).multiplyScalar(GLOW);
@@ -1006,7 +1010,7 @@ function applyGfx(G) {
   if (post) post.bloom.enabled = G.bloom;
   const hdr = !!post && G.post;
   setGlow(hdr && G.bloom);
-  glintCap.value = hdr && G.bloom ? 1.1 : 1e4; // just under the bloom threshold (BLOOM_THRESHOLD, 1.25)
+  glintCap.value = hdr && G.bloom ? 1.1 : 1e4; // under the bloom threshold (BLOOM_THRESHOLD, 1.4), with room for the valve sheen and motes added on top
   moteMat.uniforms.uGain.value = beam.material.uniforms.uGain.value = hdr ? 0.22 : 1;
   if (resScale !== G.res) { resScale = G.res; resize(); }
 }

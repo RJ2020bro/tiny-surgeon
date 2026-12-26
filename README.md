@@ -51,7 +51,7 @@ three.js r170, no other libraries and no downloaded art: every texture is genera
 - **Instancing**: blood cells, platelets, white cells, debris clumps, plaque nodules and the whole robot swarm are each one instanced draw call, placed procedurally.
 - **PBR materials**: the vessel wall has generated colour, normal and roughness/occlusion maps (glossy wet cells, rough creases), a thin wet clearcoat and a tissue sheen; the robots have brushed-metal panels with worn creases. Reflections come from a small in-vessel environment map.
 - **Planar reflection**: valve leaflets are the one flat surface inside a vessel, so the next valve gets a soft, low-resolution mirror in which the swarm's lights show as you close in.
-- **Emissive bloom**: only things that give off light glow (robot lenses, target and pickup rings, sparks), from a half- or quarter-resolution bloom. Glossy robot facets would throw glints far over the bloom threshold, so while bloom is on their light is capped just under it.
+- **Emissive bloom**: only things that give off light glow (robot lenses, target and pickup rings, sparks), from a half- or quarter-resolution bloom. Glossy robot facets and wet tissue would throw glints over the bloom threshold, so while bloom is on every lit surface is capped under it (`scripts/gfxcheck.cjs` checks that, with the emitters hidden, bloom changes next to nothing).
 - **Colour grade**: ACES tone mapping, then a gentle grade (cool shadows, warm highlights, slightly lower saturation, a little contrast, vignette, dither against banding). The grade is the last pass and writes the screen directly, sRGB encode included.
 
 Quality tiers, picked from the device (touch and screen size, pixel ratio, CPU cores, memory):

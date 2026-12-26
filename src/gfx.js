@@ -19,9 +19,9 @@ export function floatTargetsSupported() {
   } catch (e) { return false; }
 }
 
-// Bloom picks out HDR luminance above this. Emitters (robot lenses, target and pickup rings, sparks) sit well above
-// it; lit surfaces are kept below it (see SPEC_CAP in main.js), so only things that give off light glow.
-export const BLOOM_THRESHOLD = 1.25;
+// Bloom picks out HDR luminance above this. Emitters (robot lenses, target and pickup rings, sparks) sit above it;
+// lit surfaces are capped below it (glintCap in main.js), so only things that give off light glow.
+export const BLOOM_THRESHOLD = 1.4;
 
 // Colour grade, in display-linear light after ACES (the same curve and exposure as the low tier's direct render):
 // split tone (cool shadows, warm highlights), lift/gamma/gain, saturation, contrast, vignette. It is the last pass
@@ -96,6 +96,7 @@ const SheenShader = {
       vec4 uv = vUv;
       uv.xy += vec2(sin(vP.y * 23.0 + vP.x * 7.0), sin(vP.x * 19.0 - vP.y * 5.0)) * 0.006 * uv.w;
       vec3 r = texture2DProj(tDiffuse, uv).rgb;
+      r *= min(1.0, 0.8 / max(luminance(r), 1e-4)); // a faint sheen: never enough to lift the leaflet into the bloom
       float edge = smoothstep(1.0, 0.55, length(vP));
       gl_FragColor = vec4(r * color * uK * (0.35 + 0.65 * edge), 1.0);
     }`,
