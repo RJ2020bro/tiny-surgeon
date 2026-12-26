@@ -76,6 +76,8 @@ const SCENES = [
         if (mirror && mirror.visible) { mirror.visible = false; const B = await read(); mirror.visible = true; out.refl = diff(px, B.px, 3); }
         const post = T.post();
         if (post && gfx.post && gfx.bloom) {
+          post.bloom.enabled = false; const E = await read(); post.bloom.enabled = true;
+          out.emBloom = diff(px, E.px, 1);
           const em = T.emitters(), was = em.map((o) => o.visible); em.forEach((o) => { o.visible = false; });
           const C = await read(); post.bloom.enabled = false; const D = await read(); post.bloom.enabled = true;
           em.forEach((o, i) => { o.visible = was[i]; });
@@ -94,6 +96,7 @@ const SCENES = [
         if (!info.gfx.mirror || !(info.gfx.k > 0)) problems.push(`${tier}/valve: the valve mirror is not drawing (visible ${info.gfx.mirror}, k ${info.gfx.k})`);
         else if (!info.refl || info.refl.frac < 0.02) problems.push(`${tier}/valve: hiding the mirror changes ${info.refl ? (info.refl.frac * 100).toFixed(2) : 0}% of pixels; the reflection isn't reaching the frame`);
       }
+      if (info.emBloom && !(info.emBloom.frac > 0)) problems.push(`${tier}/${sc.name}: bloom changes nothing even with the emitters showing`);
       if (info.surfBloom && info.surfBloom.frac > 0.005) problems.push(`${tier}/${sc.name}: bloom picks up lit surfaces, not just emitters (${(info.surfBloom.frac * 100).toFixed(2)}% of pixels change when it is switched off with every emitter hidden)`);
       if (info.mean < 3 || info.lit < 0.05) problems.push(`${tier}/${sc.name}: frame is nearly black (mean ${info.mean.toFixed(1)}, lit ${(info.lit * 100).toFixed(1)}%)`);
     }
