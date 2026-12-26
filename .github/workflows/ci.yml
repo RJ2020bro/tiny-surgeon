@@ -32,7 +32,6 @@ jobs:
         run: node scripts/opscheck.cjs
         env:
           OPS_QUALITY: medium
-          OPS_PRINT: "1" # temporary: screenshots in the log while the 3D look is reviewed
       - name: Operating room check in WebKit (the engine iPhones use), 3D, a sample of procedures
         run: |
           npx playwright install --with-deps webkit

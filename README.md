@@ -24,7 +24,7 @@ Each hit costs at most one robot, and you can pick up spare robots on the way. Y
 
 ## Operating room
 
-50 hands-on procedures, open from the start, each its own small game with its own tool and goal. Eleven specialties: heart and vessels, brain and nerves, eye, ear nose and throat, lungs, stomach and gut, kidney and bladder, bones and joints, skin and repair, women's health, and cancer. A few examples:
+50 hands-on procedures, open from the start, each its own small game with its own tool and goal. On every graphics setting except Battery/low, each one is staged in 3D with the same renderer, bloom and colour grade as the robot levels: raised, wet tissue lit by a scope light, microscope or theatre lamp, steel instruments that cast real shadows, glows that bloom, and imaging shown on a glossy monitor (with a transducer on the ultrasound fan). The low tier draws them in 2D. Eleven specialties: heart and vessels, brain and nerves, eye, ear nose and throat, lungs, stomach and gut, kidney and bladder, bones and joints, skin and repair, women's health, and cancer. A few examples:
 
 - **Coronary stent**: the artery only shows on x-ray when you puff dye; place the stent across the narrowing and inflate it to the right size.
 - **Racing heart fix**: probe the heart's wiring ring hot-or-cold style to find the extra pathway, then burn just that spot.
@@ -91,7 +91,7 @@ npm run build                 # bundles src/ into game.js
 npm test                      # stage data checks (every obstacle fits, Deep dive legs are fair and repeatable), the quality governor, and every Operating room procedure played by a person-like bot
 node scripts/ops-scores.mjs   # bot / idle / random-tapping scores for each procedure
 npm run playtest              # bot plays all five stages in Chromium (serves the repo itself; needs Playwright)
-node scripts/opscheck.cjs     # every procedure drawn and played in Chromium on a phone-sized screen, screenshots to ops-shots/
+node scripts/opscheck.cjs     # every procedure staged in 3D and played in Chromium on a phone-sized screen (OPS_QUALITY=low for 2D, OPS_BROWSER=webkit for Safari's engine), screenshots to ops-shots/
 node scripts/gfxcheck.cjs     # each quality tier compiles and draws a valve and an open vessel; the valve reflection shows; bloom only picks up emitters; screenshots in gfx-shots/
 ```
 
