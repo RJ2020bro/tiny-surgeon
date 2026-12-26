@@ -132,9 +132,34 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   const bezelMat = new THREE.MeshStandardMaterial({ color: 0x15171b, metalness: 0.85, roughness: 0.32, envMap: env, envMapIntensity: env ? 0.8 : 0 });
   const bezel = new THREE.Mesh(new THREE.TorusGeometry(1, 0.055, 18, 120), bezelMat); bezel.castShadow = false; bezel.receiveShadow = true;
   scene.add(bezel);
+  // ---------- imaging hardware: the display's graphite frame with a status LED, and an ultrasound transducer ----------
+  const frameMat = new THREE.MeshPhysicalMaterial({ color: 0x1b1d22, metalness: 0.3, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.2, envMap: env, envMapIntensity: env ? 0.7 : 0 });
+  const frame = (() => {
+    const m = 15, r = 18, o = new THREE.Shape(), x0 = -W / 2 - m, y0 = -H / 2 - m, x1 = W / 2 + m, y1 = H / 2 + m;
+    o.moveTo(x0 + r, y0); o.lineTo(x1 - r, y0); o.quadraticCurveTo(x1, y0, x1, y0 + r); o.lineTo(x1, y1 - r); o.quadraticCurveTo(x1, y1, x1 - r, y1); o.lineTo(x0 + r, y1); o.quadraticCurveTo(x0, y1, x0, y1 - r); o.lineTo(x0, y0 + r); o.quadraticCurveTo(x0, y0, x0 + r, y0);
+    const hole = new THREE.Path(); hole.moveTo(-W / 2, -H / 2); hole.lineTo(-W / 2, H / 2); hole.lineTo(W / 2, H / 2); hole.lineTo(W / 2, -H / 2); hole.closePath(); o.holes.push(hole);
+    const g = new THREE.ExtrudeGeometry(o, { depth: 14, bevelEnabled: true, bevelThickness: 3, bevelSize: 3, bevelSegments: 3, curveSegments: 8 });
+    const f = new THREE.Mesh(g, frameMat); f.position.z = -4; f.receiveShadow = true;
+    const led = new THREE.Mesh(new THREE.CircleGeometry(2.2, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 2.6, 1.1) })); led.position.set(W / 2 + 2, -H / 2 - 8, 14); f.add(led);
+    return f;
+  })();
+  scene.add(frame);
+  const probe = (() => {
+    const plast = new THREE.MeshPhysicalMaterial({ color: 0xe9e4da, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.25, envMap: env, envMapIntensity: env ? 0.5 : 0 });
+    const lens = new THREE.MeshPhysicalMaterial({ color: 0x2a2f38, roughness: 0.3, clearcoat: 1, envMap: env, envMapIntensity: env ? 0.6 : 0 });
+    const g = new THREE.Group();
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(31, 31, 22, 40, 1, false, -0.6, 1.2), lens); head.rotation.x = Math.PI / 2; head.position.set(0, 18, 0); head.scale.set(1, 1, 0.9); // the curved face
+    const body = new THREE.Mesh(new THREE.BoxGeometry(56, 70, 24, 2, 2, 2), plast); body.position.y = 62;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(9, 12, 60, 20), plast); neck.position.y = 124;
+    const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 150, 0), new THREE.Vector3(0, 230, 10), new THREE.Vector3(40, 320, 40), new THREE.Vector3(120, 380, 60)]), 40, 4.5, 10), lens);
+    g.add(head, body, neck, cable); g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return g;
+  })();
+  scene.add(probe);
+
   // every lit OR material keeps its outgoing light under the bloom threshold while bloom is on (only emitters glow)
   const capped = (m) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.uniforms.uCap = U.uCap; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCap;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); if (l > uCap) gl_FragColor.rgb *= uCap / l; }'); }; m.customProgramCacheKey = () => 'orcap'; };
-  capped(bezelMat);
+  capped(bezelMat); capped(frameMat); probe.traverse((o) => { if (o.isMesh) capped(o.material); });
 
   // ---------- instruments and emitters ----------
   const tools = createTools({ env, tex: hi ? 128 : 64 });
@@ -153,10 +178,10 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   const par = { x: 0, y: 0 };
   let Href = null, Hinv = null, Hcss = null, vw = 0, vh = 0;
 
-  function fit(cam, tilt, aspect) {
+  function fit(cam, tilt, aspect, m = 0) {
     cam.aspect = aspect; cam.updateProjectionMatrix();
     const t = (tilt * Math.PI) / 180, dir = new THREE.Vector3(0, -Math.sin(t), Math.cos(t));
-    const corners = [[-W / 2, H / 2], [W / 2, H / 2], [W / 2, -H / 2], [-W / 2, -H / 2]].map(([x, y]) => new THREE.Vector3(x, y, 0));
+    const corners = [[-W / 2 - m, H / 2 + m], [W / 2 + m, H / 2 + m], [W / 2 + m, -H / 2 - m], [-W / 2 - m, -H / 2 - m]].map(([x, y]) => new THREE.Vector3(x, y, 0));
     let lo = 200, hiD = 20000, ty = 0;
     const bounds = (d) => { cam.position.copy(dir).multiplyScalar(d).add(new THREE.Vector3(0, ty, 0)); cam.lookAt(0, ty, 0); cam.updateMatrixWorld(); let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const c of corners) { const p = c.clone().project(cam); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); } return [x0, x1, y0, y1]; };
     for (let it = 0; it < 3; it++) {
@@ -170,7 +195,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   const quad = (cam) => [[0, 0], [W, 0], [W, H], [0, H]].map(([x, y]) => toScreen(cam, x, y));
   function layout() {
     vw = innerWidth; vh = innerHeight;
-    fit(ref, V.tilt, vw / vh); camera.copy(ref);
+    fit(ref, V.tilt, vw / vh, IMAGING.has(view) ? 16 : 0); camera.copy(ref);
     Href = homography([[0, 0], [W, 0], [W, H], [0, H]], quad(ref)); Hinv = invertH(Href);
     U.uRef.value.copy(ref.position);
   }
@@ -184,6 +209,9 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
     const F = D.FIELD_GEOM; U.uField.value.set(F.x, F.y, v === 'open' ? 260 : F.r);
     const round = v === 'scope' || v === 'micro'; U.uRound.value = round ? 1 : 0;
     bezel.visible = round; bezel.position.set(F.x - W / 2, H / 2 - F.y, 6); bezel.scale.setScalar(F.r + 4);
+    frame.visible = disp;
+    // the transducer sits on the apex of the ultrasound fan, tipped toward the viewer
+    probe.visible = v === 'ultra'; probe.position.set(0, H / 2 - 124, 6); probe.rotation.set(0.55, 0, 0);
     mat.roughness = V.rough; mat.clearcoat = V.coat; mat.clearcoatRoughness = disp ? 0.12 : 0.14; mat.envMapIntensity = env ? (disp ? 0.9 : 0.45) : 0;
     // light rigs
     if (V.light === 'scope') { key.intensity = 2.6e6; key.decay = 2; key.angle = 0.75; key.penumbra = 0.8; hemi.intensity = 0.12; rim.intensity = 0.05; }
