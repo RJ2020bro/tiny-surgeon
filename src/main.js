@@ -1,7 +1,7 @@
 // Tiny Surgeon — guide a swarm of origami microrobots through blood vessels, change formation to get past
 // obstacles, and deliver the payload. MIT License. See LICENSE.
 import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices, mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STAGES, makeLeg } from './stages.js';
 import { makeCellNormalMap, makeMetalMaps, METAL_ROUGH_BASE } from './textures.js';
 import { pickTier, createPost, createValveMirror, makeGovernor } from './gfx.js';
@@ -282,8 +282,15 @@ const botMat = LITE
     envMap: envTex, envMapIntensity: 1.3, flatShading: true, side: THREE.DoubleSide,
     ...(TIER.phys ? { clearcoat: 0.35, clearcoatRoughness: 0.18, iridescence: 0.5, iridescenceIOR: 1.6, iridescenceThicknessRange: [200, 420] } : {}) });
 const bots = new THREE.InstancedMesh(SHELL.shell, botMat, MAX_BOTS + 8); bots.frustumCulled = false; world.add(bots);
-const lensGeo = new THREE.CircleGeometry(0.03, 14); lensGeo.translate(0, 0, SHELL.half + 0.003);
-const lenses = new THREE.InstancedMesh(lensGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 3.6, 3.1) }), MAX_BOTS + 8); lenses.frustumCulled = false; world.add(lenses);
+let lensGeo = new THREE.CircleGeometry(0.03, 14); lensGeo.translate(0, 0, SHELL.half + 0.003);
+if (!LITE) {
+  // PBR tiers: a small warm status light at the back of each robot (the side the camera sees), in the same draw as
+  // the front lenses, so the swarm carries a faint glow under bloom
+  const tail = new THREE.CircleGeometry(0.009, 10); tail.rotateY(Math.PI); tail.translate(0, 0, -SHELL.half - 0.004);
+  const tint = (g, r, gg, b) => { const c = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < c.length; i += 3) { c[i] = r; c[i + 1] = gg; c[i + 2] = b; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
+  lensGeo = mergeGeometries([tint(lensGeo, 1, 1, 1), tint(tail, 0.5, 0.36, 0.22)]);
+}
+const lenses = new THREE.InstancedMesh(lensGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 3.6, 3.1), vertexColors: !LITE }), MAX_BOTS + 8); lenses.frustumCulled = false; world.add(lenses);
 function setFinish(id) {
   const f = FINISHES.find((x) => x.id === id) || FINISHES[0]; botMat.color.setHex(f.color);
   if (!LITE) { botMat.metalness = f.metal; botMat.roughness = Math.min(1, f.rough / METAL_ROUGH_BASE); if (TIER.phys) botMat.iridescence = f.irid * 0.6; }
