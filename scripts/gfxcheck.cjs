@@ -34,8 +34,9 @@ const SCENES = [
     const p = await b.newPage({ viewport });
     const bad = [];
     p.on('pageerror', (e) => bad.push('page error: ' + e.message));
-    p.on('console', (m) => { const t = m.text(); if ((m.type() === 'error' || m.type() === 'warning') && /THREE|WebGL|shader|GL_/i.test(t)) bad.push(`console ${m.type()}: ${t.slice(0, 400)}`); });
+    p.on('console', (m) => { const t = m.text(); if ((m.type() === 'error' || m.type() === 'warning') && /THREE|WebGL|shader|GL_/i.test(t) && !/GPU stall due to ReadPixels/.test(t)) bad.push(`console ${m.type()}: ${t.slice(0, 400)}`); });
     await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    if (process.env.GFX_PRINT) await p.addInitScript(() => { window.__gfxPrint = true; });
     await p.goto(`${base}?quality=${tier}`, { waitUntil: 'commit' });
     await p.waitForFunction(() => !document.getElementById('boot'), null, { timeout: 60000 });
     for (const sc of SCENES) {
@@ -55,11 +56,16 @@ const SCENES = [
         const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
         let sum = 0, lit = 0, n = 0;
         for (let i = 0; i < px.length; i += 4 * 7) { const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]; sum += l; if (l > 12) lit++; n++; }
-        resolve({ mean: sum / n, lit: lit / n, size: [w, h], gfx: T.gfx() });
+        // GFX_PRINT=1: also print a small JPEG of the 3D view (handy when the artifact can't be downloaded)
+        let jpg = null;
+        if (window.__gfxPrint) { const c = document.createElement('canvas'); c.width = Math.round(w / 2); c.height = Math.round(h / 2); c.getContext('2d').drawImage(gl.canvas, 0, 0, c.width, c.height); jpg = c.toDataURL('image/jpeg', 0.7); }
+        resolve({ mean: sum / n, lit: lit / n, size: [w, h], gfx: T.gfx(), jpg });
       })));
       const shot = path.join(OUT, `${tier}-${sc.name}.png`);
       await p.screenshot({ path: shot });
-      console.log(JSON.stringify({ tier, scene: sc.name, s: +at.toFixed(2), ...info }));
+      const { jpg, ...rest } = info;
+      console.log(JSON.stringify({ tier, scene: sc.name, s: +at.toFixed(2), ...rest }));
+      if (jpg) console.log(`JPEG ${tier}-${sc.name} ${jpg}`);
       if (!info.gfx || info.gfx.tier !== tier) problems.push(`${tier}/${sc.name}: tier is ${info.gfx && info.gfx.tier}`);
       if (info.mean < 3 || info.lit < 0.05) problems.push(`${tier}/${sc.name}: frame is nearly black (mean ${info.mean.toFixed(1)}, lit ${(info.lit * 100).toFixed(1)}%)`);
     }
