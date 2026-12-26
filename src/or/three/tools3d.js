@@ -11,7 +11,7 @@ const _X = new THREE.Vector3(), _Y = new THREE.Vector3(), _Z = new THREE.Vector3
 export function createTools({ env, tex = 128 }) {
   const maps = makeMetalMaps(tex);
   for (const t of [maps.normal, maps.orm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 6); }
-  const steel = new THREE.MeshStandardMaterial({ color: 0xd4d9e0, metalness: 1, roughness: 0.26 / METAL_ROUGH_BASE, roughnessMap: maps.orm, normalMap: maps.normal, normalScale: new THREE.Vector2(0.35, 0.35), envMap: env, envMapIntensity: env ? 1.1 : 0 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xa3aab4, metalness: 1, roughness: 0.3 / METAL_ROUGH_BASE, roughnessMap: maps.orm, normalMap: maps.normal, normalScale: new THREE.Vector2(0.35, 0.35), envMap: env, envMapIntensity: env ? 0.75 : 0 });
   if (!env) Object.assign(steel, { metalness: 0.55, roughness: 0.32 / METAL_ROUGH_BASE });
   const dark = steel.clone(); dark.color.set(0x4a4f58); dark.roughness = 0.45 / METAL_ROUGH_BASE;
   const gold = steel.clone(); gold.color.set(0xd8b26a);

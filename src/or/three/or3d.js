@@ -20,7 +20,7 @@ const IMAGING = new Set(['xray', 'ct', 'ultra', 'mri']);
 // per view: camera tilt (deg), surface shape and light. bowl < 0 pushes the field centre away (a lumen), dome > 0
 // brings it closer (an eye, an organ); relief scales how far the art stands up.
 const VIEWS = {
-  scope: { tilt: 0, bowl: -150, dome: 0, relief: 16, micro: 0.45, rough: 0.34, coat: 1, light: 'scope', bg: 0x020101 },
+  scope: { tilt: 0, bowl: -520, dome: 0, relief: 16, micro: 0.45, rough: 0.34, coat: 1, light: 'scope', bg: 0x020101 },
   micro: { tilt: 11, bowl: 0, dome: 46, relief: 9, micro: 0.25, rough: 0.42, coat: 0.6, light: 'coax', bg: 0x070906 },
   open: { tilt: 15, bowl: 0, dome: 18, relief: 11, micro: 0.3, rough: 0.5, coat: 0.35, light: 'lamp', bg: 0x0d2a2c },
   xray: { tilt: 9, bowl: 0, dome: 0, relief: 5, micro: 0, rough: 0.6, coat: 1, light: 'display', bg: 0x050505, emis: 0.95 },
@@ -79,7 +79,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   const U = {
     uProc: { value: prT }, uBg: { value: bgT }, uMicro: { value: tm.normal }, uRef: { value: new THREE.Vector3() },
     uRelief: { value: 10 }, uBowl: { value: 0 }, uDome: { value: 0 }, uField: { value: new THREE.Vector3(180, 326, 168) },
-    uMicroK: { value: 0.3 }, uDisplay: { value: 0 }, uEmis: { value: 1 }, uCap: { value: 1e4 }, uTexel: { value: 2.5 / TEXW },
+    uMicroK: { value: 0.3 }, uDisplay: { value: 0 }, uEmis: { value: 1 }, uCap: { value: 1e4 }, uTexel: { value: 2.5 / TEXW }, uRound: { value: 0 },
   };
   const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.12, envMap: env, envMapIntensity: env ? 0.55 : 0 });
   mat.onBeforeCompile = (sh) => {
@@ -98,7 +98,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
         float hh = artH(uv, 4.0) + shapeH(uv);
         transformed += normalize(uRef - transformed) * hh;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${common}\nuniform sampler2D uMicro; uniform float uMicroK, uDisplay, uEmis, uCap, uTexel; varying vec2 vTUv;`)
+      .replace('#include <common>', `#include <common>\n${common}\nuniform sampler2D uMicro; uniform float uMicroK, uDisplay, uEmis, uCap, uTexel, uRound; varying vec2 vTUv;`)
       .replace('#include <map_fragment>', `vec4 pc = texture2D(uProc, vTUv); vec3 alb = mix(texture2D(uBg, vTUv).rgb, pc.rgb, pc.a);
         diffuseColor.rgb *= mix(alb, alb * 0.04, uDisplay);`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -114,7 +114,9 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       .replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>\nclearcoatNormal = normalize(mix(clearcoatNormal, normal, 0.55));`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += alb * uEmis * uDisplay;`)
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
-        { float l = lum3(gl_FragColor.rgb); if (l > uCap) gl_FragColor.rgb *= uCap / l; }`);
+        { float l = lum3(gl_FragColor.rgb); if (l > uCap) gl_FragColor.rgb *= uCap / l; }
+        // scope and microscope: nothing outside the optical field (the bezel mesh frames it)
+        { vec2 d = (dpos(vTUv) - uField.xy) / uField.z; gl_FragColor.rgb *= mix(1.0, 1.0 - smoothstep(0.975, 1.0, length(d)), uRound); }`);
   };
   const tissue = new THREE.Mesh(geo, mat); tissue.receiveShadow = true; tissue.frustumCulled = false;
   scene.add(tissue);
@@ -126,8 +128,17 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   scene.add(key, key.target);
   const rim = new THREE.DirectionalLight(0xbcd8ff, 0.35); rim.position.set(-400, 900, 300); scene.add(rim);
 
+  // ---------- optics bezel: the dark metal rim of the endoscope / microscope field ----------
+  const bezelMat = new THREE.MeshStandardMaterial({ color: 0x15171b, metalness: 0.85, roughness: 0.32, envMap: env, envMapIntensity: env ? 0.8 : 0 });
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(1, 0.055, 18, 120), bezelMat); bezel.castShadow = false; bezel.receiveShadow = true;
+  scene.add(bezel);
+  // every lit OR material keeps its outgoing light under the bloom threshold while bloom is on (only emitters glow)
+  const capped = (m) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.uniforms.uCap = U.uCap; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCap;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); if (l > uCap) gl_FragColor.rgb *= uCap / l; }'); }; m.customProgramCacheKey = () => 'orcap'; };
+  capped(bezelMat);
+
   // ---------- instruments and emitters ----------
   const tools = createTools({ env, tex: hi ? 128 : 64 });
+  for (const m of tools.materials) if (!m.isMeshBasicMaterial) capped(m);
   scene.add(tools.root);
   const MAXE = 160;
   const glowTex = (() => { const c = mkCanvas(64, 64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
@@ -171,12 +182,14 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
     U.uRelief.value = V.relief; U.uBowl.value = V.bowl; U.uDome.value = V.dome; U.uMicroK.value = V.micro;
     U.uDisplay.value = disp ? 1 : 0; U.uEmis.value = V.emis || 1;
     const F = D.FIELD_GEOM; U.uField.value.set(F.x, F.y, v === 'open' ? 260 : F.r);
-    mat.roughness = V.rough; mat.clearcoat = V.coat; mat.clearcoatRoughness = disp ? 0.04 : 0.14; mat.envMapIntensity = env ? (disp ? 0.9 : 0.45) : 0;
+    const round = v === 'scope' || v === 'micro'; U.uRound.value = round ? 1 : 0;
+    bezel.visible = round; bezel.position.set(F.x - W / 2, H / 2 - F.y, 6); bezel.scale.setScalar(F.r + 4);
+    mat.roughness = V.rough; mat.clearcoat = V.coat; mat.clearcoatRoughness = disp ? 0.12 : 0.14; mat.envMapIntensity = env ? (disp ? 0.9 : 0.45) : 0;
     // light rigs
     if (V.light === 'scope') { key.intensity = 2.6e6; key.decay = 2; key.angle = 0.75; key.penumbra = 0.8; hemi.intensity = 0.12; rim.intensity = 0.05; }
     else if (V.light === 'coax') { key.intensity = 3.2e6; key.decay = 2; key.angle = 0.55; key.penumbra = 0.7; hemi.intensity = 0.35; rim.intensity = 0.2; }
     else if (V.light === 'lamp') { key.intensity = 5.5e6; key.decay = 2; key.angle = 0.5; key.penumbra = 0.65; hemi.intensity = 0.4; rim.intensity = 0.3; }
-    else { key.intensity = 0.6e6; key.decay = 2; key.angle = 0.9; key.penumbra = 1; hemi.intensity = 0.25; rim.intensity = 0.25; }
+    else { key.intensity = 0.12e6; key.decay = 2; key.angle = 0.9; key.penumbra = 1; hemi.intensity = 0.2; rim.intensity = 0.15; }
     D.R3.tools3d = !disp;
     layout();
     const k = v + '|' + (sceneKey || '');
