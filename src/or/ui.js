@@ -127,7 +127,7 @@ export function initOps({ Save, Audio, onEnter, onExit, three = null }) {
     q('.oname').textContent = def.name; $('or-goal').textContent = def.goal;
     Object.assign(raw, { down: false, act: null, held: {} }); pid = null; seen = true; upLate = false; hudCache = {};
     Audio.music(SPECIALTIES.findIndex((s) => s.id === def.spec));
-    if (ensure3d()) { o3d.enter(def); if (three.firstCompile) { three.firstCompile = false; o3d.frame(run, 0); o3d.compile(); } }
+    if (ensure3d()) o3d.enter(def);
     resize(); last = performance.now(); acc = 0; if (!raf) raf = requestAnimationFrame(frame);
   }
   function stopLoop() { if (raf) cancelAnimationFrame(raf); raf = 0; }

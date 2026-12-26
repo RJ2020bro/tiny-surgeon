@@ -68,8 +68,11 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   const bgC = mkCanvas(TEXW, TEXH), prC = mkCanvas(TEXW, TEXH);
   const bgG = bgC.getContext('2d'), prG = prC.getContext('2d');
-  const tex = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t; };
-  const bgT = tex(bgC), prT = tex(prC);
+  // small copies of the live layer for height: shading reads a half-size one, vertex displacement a tiny one (no
+  // per-frame mipmaps of the full layer needed)
+  const hmC = mkCanvas(W / 2, H / 2), hsC = mkCanvas(64, 114), hmG = hmC.getContext('2d'), hsG = hsC.getContext('2d');
+  const tex = (c, mips, srgb = true) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = mips; t.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.premultiplyAlpha = true; return t; };
+  const bgT = tex(bgC, true), prT = tex(prC, false), hmT = tex(hmC, false, false), hsT = tex(hsC, false, false);
   const tm = makeTissueMaps('mucosa', hi ? 512 : 256);
   tm.normal.wrapS = tm.normal.wrapT = THREE.RepeatWrapping;
 
@@ -77,41 +80,43 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   const SEGX = hi ? 120 : 72, SEGY = Math.round(SEGX * H / W);
   const geo = new THREE.PlaneGeometry(W, H, SEGX, SEGY);
   const U = {
-    uProc: { value: prT }, uBg: { value: bgT }, uMicro: { value: tm.normal }, uRef: { value: new THREE.Vector3() },
+    uProc: { value: prT }, uBg: { value: bgT }, uHm: { value: hmT }, uHs: { value: hsT }, uMicro: { value: tm.normal }, uRef: { value: new THREE.Vector3() },
     uRelief: { value: 10 }, uBowl: { value: 0 }, uDome: { value: 0 }, uField: { value: new THREE.Vector3(180, 326, 168) },
-    uMicroK: { value: 0.3 }, uDisplay: { value: 0 }, uEmis: { value: 1 }, uCap: { value: 1e4 }, uTexel: { value: 2.5 / TEXW }, uRound: { value: 0 },
+    uMicroK: { value: 0.3 }, uDisplay: { value: 0 }, uEmis: { value: 1 }, uCap: { value: 1e4 }, uTexel: { value: 1.5 / (W / 2) }, uRound: { value: 0 },
   };
   const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.12, envMap: env, envMapIntensity: env ? 0.55 : 0 });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
-    const common = `uniform sampler2D uProc, uBg; uniform vec3 uRef, uField; uniform float uRelief, uBowl, uDome;
+    const common = `uniform sampler2D uProc, uBg, uHm, uHs; uniform vec3 uRef, uField; uniform float uRelief, uBowl, uDome;
       float lum3(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
       vec2 dpos(vec2 uv) { return vec2(uv.x * ${W.toFixed(1)}, (1.0 - uv.y) * ${H.toFixed(1)}); }
       float shapeH(vec2 uv) { vec2 d = (dpos(uv) - uField.xy) / uField.z; float r2 = min(dot(d, d), 1.0); return uBowl * (1.0 - r2) + uDome * (1.0 - r2) * (1.0 - r2); }
-      float artH(vec2 uv, float lod) { vec4 p = textureLod(uProc, uv, lod); vec3 b = textureLod(uBg, uv, lod + 1.0).rgb;
-        // the live layer stands up where it is opaque, more where it is bright; the background only by its brightness
-        return uRelief * (p.a * (0.55 + 0.6 * lum3(p.rgb)) + (1.0 - p.a) * 0.35 * lum3(b)); }`;
+      // the live layer stands up where it is opaque, more where it is bright (rgb is premultiplied); the background
+      // only by its brightness
+      float artH0(vec4 p, vec3 b) { return uRelief * (p.a * 0.55 + 0.6 * lum3(p.rgb) + (1.0 - p.a) * 0.35 * lum3(b)); }
+      float artHs(vec2 uv) { return artH0(texture2D(uHs, uv), textureLod(uBg, uv, 5.0).rgb); }
+      float artHm(vec2 uv) { return artH0(texture2D(uHm, uv), textureLod(uBg, uv, 2.0).rgb); }`;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${common}\nvarying vec2 vTUv;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vTUv = uv;
-        float hh = artH(uv, 4.0) + shapeH(uv);
+        float hh = artHs(uv) + shapeH(uv);
         transformed += normalize(uRef - transformed) * hh;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${common}\nuniform sampler2D uMicro; uniform float uMicroK, uDisplay, uEmis, uCap, uTexel, uRound; varying vec2 vTUv;`)
-      .replace('#include <map_fragment>', `vec4 pc = texture2D(uProc, vTUv); vec3 alb = mix(texture2D(uBg, vTUv).rgb, pc.rgb, pc.a);
+      .replace('#include <map_fragment>', `vec4 pc = texture2D(uProc, vTUv); vec3 alb = texture2D(uBg, vTUv).rgb * (1.0 - pc.a) + pc.rgb;
         diffuseColor.rgb *= mix(alb, alb * 0.04, uDisplay);`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         {
           float e = uTexel, ey = uTexel * ${(W / H).toFixed(4)};
-          float hl = artH(vTUv - vec2(e, 0.0), 1.2) + shapeH(vTUv - vec2(e, 0.0)), hr = artH(vTUv + vec2(e, 0.0), 1.2) + shapeH(vTUv + vec2(e, 0.0));
-          float hd = artH(vTUv - vec2(0.0, ey), 1.2) + shapeH(vTUv - vec2(0.0, ey)), hu = artH(vTUv + vec2(0.0, ey), 1.2) + shapeH(vTUv + vec2(0.0, ey));
+          float hl = artHm(vTUv - vec2(e, 0.0)) + shapeH(vTUv - vec2(e, 0.0)), hr = artHm(vTUv + vec2(e, 0.0)) + shapeH(vTUv + vec2(e, 0.0));
+          float hd = artHm(vTUv - vec2(0.0, ey)) + shapeH(vTUv - vec2(0.0, ey)), hu = artHm(vTUv + vec2(0.0, ey)) + shapeH(vTUv + vec2(0.0, ey));
           vec3 nW = normalize(vec3((hl - hr) / (2.0 * e * ${W.toFixed(1)}), (hd - hu) / (2.0 * ey * ${H.toFixed(1)}), 1.0));
           vec2 mn = texture2D(uMicro, vTUv * vec2(3.0, 5.3)).xy * 2.0 - 1.0;
           nW = normalize(nW + vec3(mn * uMicroK, 0.0));
           normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
         }`)
-      .replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>\nclearcoatNormal = normalize(mix(clearcoatNormal, normal, 0.55));`)
+      .replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>\n#ifdef USE_CLEARCOAT\nclearcoatNormal = normalize(mix(clearcoatNormal, normal, 0.55));\n#endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += alb * uEmis * uDisplay;`)
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
         { float l = lum3(gl_FragColor.rgb); if (l > uCap) gl_FragColor.rgb *= uCap / l; }
@@ -130,7 +135,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
 
   // ---------- optics bezel: the dark metal rim of the endoscope / microscope field ----------
   const bezelMat = new THREE.MeshStandardMaterial({ color: 0x15171b, metalness: 0.85, roughness: 0.32, envMap: env, envMapIntensity: env ? 0.8 : 0 });
-  const bezel = new THREE.Mesh(new THREE.TorusGeometry(1, 0.055, 18, 120), bezelMat); bezel.castShadow = false; bezel.receiveShadow = true;
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(1, 0.04, 18, 120), bezelMat); bezel.castShadow = false; bezel.receiveShadow = true;
   scene.add(bezel);
   // ---------- imaging hardware: the display's graphite frame with a status LED, and an ultrasound transducer ----------
   const frameMat = new THREE.MeshPhysicalMaterial({ color: 0x1b1d22, metalness: 0.3, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.2, envMap: env, envMapIntensity: env ? 0.7 : 0 });
@@ -158,16 +163,16 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   scene.add(probe);
 
   // every lit OR material keeps its outgoing light under the bloom threshold while bloom is on (only emitters glow)
-  const capped = (m) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.uniforms.uCap = U.uCap; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCap;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); if (l > uCap) gl_FragColor.rgb *= uCap / l; }'); }; m.customProgramCacheKey = () => 'orcap'; };
+  const capped = (m) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); sh.uniforms.uCap = U.uCap; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCap;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n{ float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); if (l > uCap) gl_FragColor.rgb *= uCap / l; }'); }; m.customProgramCacheKey = () => 'orcap'; return m; };
   capped(bezelMat); capped(frameMat); probe.traverse((o) => { if (o.isMesh) capped(o.material); });
 
   // ---------- instruments and emitters ----------
-  const tools = createTools({ env, tex: hi ? 128 : 64 });
+  const tools = createTools({ env, tex: hi ? 128 : 64, cap: capped });
   for (const m of tools.materials) if (!m.isMeshBasicMaterial) capped(m);
   scene.add(tools.root);
   const MAXE = 160;
   const glowTex = (() => { const c = mkCanvas(64, 64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-  const emat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: true });
+  const emat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: true });
   const emit = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), emat, MAXE);
   emit.instanceMatrix.setUsage(THREE.DynamicDrawUsage); emit.count = 0; emit.frustumCulled = false; emit.renderOrder = 3;
   emit.setColorAt(0, new THREE.Color()); emit.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -208,7 +213,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
     U.uDisplay.value = disp ? 1 : 0; U.uEmis.value = V.emis || 1;
     const F = D.FIELD_GEOM; U.uField.value.set(F.x, F.y, v === 'open' ? 260 : F.r);
     const round = v === 'scope' || v === 'micro'; U.uRound.value = round ? 1 : 0;
-    bezel.visible = round; bezel.position.set(F.x - W / 2, H / 2 - F.y, 6); bezel.scale.setScalar(F.r + 4);
+    bezel.visible = round; bezel.position.set(F.x - W / 2, H / 2 - F.y, 6); bezel.scale.setScalar(F.r + 7);
     frame.visible = disp;
     // the transducer sits on the apex of the ultrasound fan, tipped toward the viewer
     probe.visible = v === 'ultra'; probe.position.set(0, H / 2 - 124, 6); probe.rotation.set(0.55, 0, 0);
@@ -243,14 +248,19 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   }
 
   const _c = new THREE.Color(), _o = new THREE.Object3D();
-  const parseCol = (s, a = 1) => { const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(s); if (m) _c.setRGB(+m[1] / 255, +m[2] / 255, +m[3] / 255, THREE.SRGBColorSpace); else { try { _c.setStyle(s); } catch (e) { _c.set(0xffffff); } } return _c.multiplyScalar(a); };
+  const colCache = new Map();
+  const parseCol = (s, a = 1) => { const hit = colCache.get(s); if (hit) return _c.copy(hit).multiplyScalar(a); const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(s); if (m) _c.setRGB(+m[1] / 255, +m[2] / 255, +m[3] / 255, THREE.SRGBColorSpace); else { try { _c.setStyle(s); } catch (e) { _c.set(0xffffff); } } if (colCache.size < 256) colCache.set(s, _c.clone()); return _c.multiplyScalar(a); };
   function emitters(R) {
     let n = 0; const hot = bloomOn ? 2.4 : 1;
-    const put = (x, y, r, col, a) => { if (n >= MAXE) return; _o.position.set(x - W / 2, H / 2 - y, 14 + zAt(x, y)); _o.scale.setScalar(r * 2); _o.quaternion.copy(camera.quaternion); _o.updateMatrix(); emit.setMatrixAt(n, _o.matrix); emit.setColorAt(n, parseCol(col, a * hot)); n++; };
+    const put = (x, y, r, col, a) => { if (n >= MAXE) return; lift(x, y, 14 + zAt(x, y), _o.position); _o.scale.setScalar(r * 2); _o.quaternion.copy(camera.quaternion); _o.updateMatrix(); emit.setMatrixAt(n, _o.matrix); emit.setColorAt(n, parseCol(col, a * hot)); n++; };
     for (const gl of D.R3.glows) put(gl.x, gl.y, gl.r, gl.c, 0.85);
     for (const q of R.parts) put(q.x, q.y, 7, q.color, Math.min(1, q.life * 2) * 1.2);
     emit.count = n; emit.instanceMatrix.needsUpdate = true; if (emit.instanceColor) emit.instanceColor.needsUpdate = true;
   }
+  // a point h above the design point (x, y), moved along the ray to the reference camera like the tissue's vertices,
+  // so tools and glows land on the same pixel as the art, the overlay and the finger
+  const _p0 = new THREE.Vector3(), _rd = new THREE.Vector3();
+  function lift(x, y, h, out) { _p0.set(x - W / 2, H / 2 - y, 0); _rd.copy(ref.position).sub(_p0).normalize(); return out.copy(_p0).addScaledVector(_rd, h); }
   // approximate surface height at a design point (shape only; the art relief is a few units on top)
   function zAt(x, y) {
     const F = U.uField.value, dx = (x - F.x) / F.z, dy = (y - F.y) / F.z, r2 = Math.min(1, dx * dx + dy * dy);
@@ -272,8 +282,8 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       if (view !== def.view || bgKey !== def.view + '|' + (def.scene || '')) setView(def.view, def.scene);
       if (vw !== innerWidth || vh !== innerHeight) layout();
       // overlay canvas: design-sized, crisp at the device ratio, mapped onto the tilted plane by CSS
-      const dpr = Math.min(2, devicePixelRatio || 1);
-      if (ovC && (ovC.width !== Math.round(W * dpr * 1.5) || ovC.style.width !== W + 'px')) { ovS = dpr * 1.5; ovC.width = Math.round(W * ovS); ovC.height = Math.round(H * ovS); Object.assign(ovC.style, { width: W + 'px', height: H + 'px', transformOrigin: '0 0', inset: 'auto', left: '0px', top: '0px' }); }
+      const dpr = Math.min(2, devicePixelRatio || 1), want = Math.min(3, dpr * Math.max(1, vw / W));
+      if (ovC && (Math.abs(ovS - want) > 0.01 || ovC.style.width !== W + 'px')) { ovS = want; ovC.width = Math.round(W * ovS); ovC.height = Math.round(H * ovS); Object.assign(ovC.style, { width: W + 'px', height: H + 'px', transformOrigin: '0 0', inset: 'auto', left: '0px', top: '0px' }); }
       // the live layer
       prG.setTransform(1, 0, 0, 1, 0, 0); prG.clearRect(0, 0, TEXW, TEXH); prG.setTransform(S, 0, 0, S, 0, 0);
       if (ovG) { ovG.setTransform(1, 0, 0, 1, 0, 0); ovG.clearRect(0, 0, ovC.width, ovC.height); }
@@ -281,8 +291,10 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       prG.save(); D.clipField(prG, def.view);
       def.draw(R, prG, D);
       prG.restore();
-      if (ovG) { ovG.setTransform(ovS, 0, 0, ovS, 0, 0); D.readouts(ovG, R, def.view); if (R.I && R.I.down && R.offset) D.lead(ovG, R.I); }
       R3.on = false;
+      if (ovG) { ovG.setTransform(ovS, 0, 0, ovS, 0, 0); D.readouts(ovG, R, def.view); if (R.I && R.I.down && R.offset) D.lead(ovG, R.I); }
+      hmG.clearRect(0, 0, hmC.width, hmC.height); hmG.drawImage(prC, 0, 0, hmC.width, hmC.height); hmT.needsUpdate = true;
+      hsG.clearRect(0, 0, hsC.width, hsC.height); hsG.drawImage(hmC, 0, 0, hsC.width, hsC.height); hsT.needsUpdate = true;
       prT.needsUpdate = true;
       // camera: a little parallax toward the tool and the procedure's shake
       const tx = R.I ? R.I.x : W / 2, ty = R.I ? R.I.y : H / 2;
@@ -291,11 +303,11 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       camera.position.x += par.x + (R.shake > 0 ? Math.sin(R.t * 61) * 5 * R.shake : 0); camera.position.y += par.y + (R.shake > 0 ? Math.cos(R.t * 47) * 5 * R.shake : 0);
       camera.updateMatrixWorld();
       placeLights(tx, ty);
-      tools.update(R3.tools, zAt);
+      tools.update(R3.tools, zAt, lift, V.light === 'scope' ? 1.25 : 0);
       emitters(R);
       if (ovC) { const q = quad(camera); Hcss = homography([[0, 0], [W, 0], [W, H], [0, H]], q); const h = Hcss; ovC.style.transform = `matrix3d(${h[0]},${h[3]},0,${h[6]},${h[1]},${h[4]},0,${h[7]},0,0,1,0,${h[2]},${h[5]},0,${h[8]})`; }
-      render(scene, camera, dt);
+      renderer.shadowMap.enabled = true; render(scene, camera, dt); renderer.shadowMap.enabled = false; // the story scene keeps no shadow maps
     },
-    compile() { renderer.compile(scene, camera); },
+    dispose() { for (const t of [bgT, prT, hmT, hsT, glowTex, tm.normal, tm.color]) t.dispose(); if (env) env.dispose(); },
   };
 }

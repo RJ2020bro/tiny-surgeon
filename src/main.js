@@ -757,7 +757,7 @@ const OPS = initOps({ Save, Audio,
   onEnter: () => { state.mode = 'ops'; show('ops'); },
   onExit: () => { state.mode = 'title'; show('title'); Audio.music(-1); last = performance.now(); titleSince = 0; },
   // every tier but low stages procedures in 3D through this renderer and post chain (the story scene sleeps meanwhile)
-  three: LITE ? null : { firstCompile: true, create: () => { renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; return createOR3D({ renderer, TIER, envOK: FLOAT_RT, render: renderWith }); }, bloom: () => !!post && GOV.G.post && GOV.G.bloom } });
+  three: LITE ? null : { create: () => { renderer.shadowMap.type = THREE.PCFSoftShadowMap; return createOR3D({ renderer, TIER, envOK: FLOAT_RT, render: renderWith }); }, bloom: () => !!post && GOV.G.post && GOV.G.bloom } });
 let titleOn = true;
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
