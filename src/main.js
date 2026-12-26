@@ -10,6 +10,7 @@ import { FINISHES, kreslingShellGeometry } from './robot.js';
 import { Audio } from './audio.js';
 import { Save } from './save.js';
 import { drawAngio } from './angio.js';
+import { initOps } from './or/ui.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -746,6 +747,10 @@ function hint(text, dur = 4) { const el = $('hint'); el.textContent = text; el.c
 
 // ---------- screens ----------
 const SCREENS = ['title', 'card', 'end', 'science', 'settings', 'paused', 'garage'];
+// the Operating room draws its own 2D overlay; the 3D scene stops drawing while it's open
+const OPS = initOps({ Save, Audio,
+  onEnter: () => { state.mode = 'ops'; show('ops'); },
+  onExit: () => { state.mode = 'title'; show('title'); Audio.music(-1); last = performance.now(); titleSince = 0; } });
 let titleOn = true;
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
@@ -866,6 +871,14 @@ function renderTitle() {
   dr.querySelector('.sr').textContent = deepOpen ? (dbest ? `${dbest} mm` : 'Play') : '';
   dr.addEventListener('click', () => { Audio.start(); startDeep(); });
   list.appendChild(dr);
+  // Operating room: separate hands-on procedures, open from the start
+  const orow = document.createElement('button');
+  orow.className = 'srow deep';
+  orow.innerHTML = '<span class="n">+</span><span class="nm"><b>Operating room</b><i></i></span><span class="sr"></span>';
+  orow.querySelector('i').textContent = `${OPS.count} procedures: stitch, laser, clip, stent and more`;
+  orow.querySelector('.sr').textContent = OPS.stars() ? `${OPS.stars()}★` : 'Play';
+  orow.addEventListener('click', () => { Audio.start(); OPS.openList(); });
+  list.appendChild(orow);
   const all = STAGES.every((_, i) => Save.best(i));
   $('play').textContent = next < 0 ? (all ? 'Play all five' : 'Play') : next === 0 ? 'Start' : `Continue · ${STAGES[next].name}`;
   $('play').dataset.next = next < 0 ? 0 : next;
@@ -1060,6 +1073,7 @@ function loop(now) {
   GOV.frame(raw, { visible: !document.hidden, active: state.mode === 'play', idle: prevIdle, valveNear });
   Audio.update(state, S);
   prevIdle = false;
+  if (state.mode === 'ops') return; // the Operating room draws its own 2D canvas; the 3D scene sleeps
   if (titleOn) { if (titleSince++ > 40 && titleSince % 30) { prevIdle = true; return; } } else titleSince = 0;
   if (state.mode !== 'paused') {
     acc += dt; let n = 0;
