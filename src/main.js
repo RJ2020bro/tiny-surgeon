@@ -11,6 +11,7 @@ import { Audio } from './audio.js';
 import { Save } from './save.js';
 import { drawAngio } from './angio.js';
 import { initOps } from './or/ui.js';
+import { createOR3D } from './or/three/or3d.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -46,6 +47,10 @@ const canvas = $('c');
 const FLOAT_RT = floatTargetsSupported();
 if (!FLOAT_RT) Object.assign(TIER, { post: false, refl: 0, msaa: 0 });
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !TIER.post, powerPreference: 'high-performance', stencil: false });
+// a lost context can't be rebuilt in place: the Operating room drops to 2D at once, and the page reloads when the
+// browser gives the context back
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); try { OPS.lost(); } catch (_) { /* before the Operating room exists */ } });
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.35;
@@ -750,7 +755,9 @@ const SCREENS = ['title', 'card', 'end', 'science', 'settings', 'paused', 'garag
 // the Operating room draws its own 2D overlay; the 3D scene stops drawing while it's open
 const OPS = initOps({ Save, Audio,
   onEnter: () => { state.mode = 'ops'; show('ops'); },
-  onExit: () => { state.mode = 'title'; show('title'); Audio.music(-1); last = performance.now(); titleSince = 0; } });
+  onExit: () => { state.mode = 'title'; show('title'); Audio.music(-1); last = performance.now(); titleSince = 0; },
+  // every tier but low stages procedures in 3D through this renderer and post chain (the story scene sleeps meanwhile)
+  three: LITE ? null : { create: () => { renderer.shadowMap.type = THREE.PCFSoftShadowMap; return createOR3D({ renderer, TIER, envOK: FLOAT_RT, render: renderWith }); }, bloom: () => !!post && GOV.G.post && GOV.G.bloom } });
 let titleOn = true;
 function show(id) {
   for (const s of SCREENS) $(s).classList.toggle('show', s === id);
@@ -1028,6 +1035,11 @@ function applyGfx(G) {
   if (resScale !== G.res) { resScale = G.res; resize(); }
 }
 const GOV = makeGovernor(TIER, applyGfx, { mode: PICK.govern, store: sessionStore() });
+// the Operating room renders its own scene through the same composer (one set of HDR targets): swap the scene pass
+function renderWith(sc, cam, dt) {
+  if (post && GOV.G.post) { const rp = post.composer.passes[0]; rp.scene = sc; rp.camera = cam; renderer.toneMapping = THREE.NoToneMapping; post.render(dt); rp.scene = scene; rp.camera = camera; }
+  else { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.render(sc, cam); }
+}
 function draw(dt) {
   if (post && GOV.G.post) { renderer.toneMapping = THREE.NoToneMapping; post.render(dt); } // ACES happens in the grade pass
   else { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.render(scene, camera); }
@@ -1070,10 +1082,10 @@ function loop(now) {
   const dt = Math.min(raw / 1000, 0.1);
   frames++; fpsAcc += dt;
   if (fpsAcc > 1) { fpsNow = frames / fpsAcc; frames = 0; fpsAcc = 0; }
-  GOV.frame(raw, { visible: !document.hidden, active: state.mode === 'play', idle: prevIdle, valveNear });
+  GOV.frame(raw, { visible: !document.hidden, active: state.mode === 'play' || (state.mode === 'ops' && OPS.busy()), idle: prevIdle, valveNear });
   Audio.update(state, S);
   prevIdle = false;
-  if (state.mode === 'ops') return; // the Operating room draws its own 2D canvas; the 3D scene sleeps
+  if (state.mode === 'ops') { prevIdle = !OPS.busy(); return; } // the Operating room draws on its own loop; the story scene sleeps
   if (titleOn) { if (titleSince++ > 40 && titleSince % 30) { prevIdle = true; return; } } else titleSince = 0;
   if (state.mode !== 'paused') {
     acc += dt; let n = 0;

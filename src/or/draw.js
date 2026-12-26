@@ -9,6 +9,19 @@ export const C = {
 };
 
 const FIELD = { x: 180, y: 326, r: 168 };
+
+// ---------- 3D mode ----------
+// While the 3D renderer (three/or3d.js) has a procedure draw its frame, the helpers split by role: instruments are
+// recorded as requests and become 3D meshes, glows become HDR emitters that bloom, UI marks (labels, rings,
+// crosshairs, checks, the finger lead) go to an unlit overlay, and everything else paints the tissue. S is the
+// tissue canvas's pixels per design unit; procedures may translate/rotate before calling a helper, so positions are
+// read through the canvas transform.
+export const R3 = { on: false, tools3d: false, S: 1, ov: null, ovS: 1, tools: [], glows: [] };
+const xf = (g, x, y) => { const m = g.getTransform(); return [(m.a * x + m.c * y + m.e) / R3.S, (m.b * x + m.d * y + m.f) / R3.S]; };
+const xa = (g) => { const m = g.getTransform(); return Math.atan2(m.b, m.a); };
+const xs = (g) => { const m = g.getTransform(); return Math.hypot(m.a, m.b) / R3.S; };
+function toOv(g) { const o = R3.ov, m = g.getTransform(), k = R3.ovS / R3.S; o.setTransform(m.a * k, m.b * k, m.c * k, m.d * k, m.e * k, m.f * k); return o; }
+function tool3(g, k, x, y, ang, extra) { const [tx, ty] = xf(g, x, y); R3.tools.push({ k, x: tx, y: ty, a: ang + xa(g), ...extra }); }
 export const field = FIELD;
 let grain = null;
 function grainPattern(g) {
@@ -148,9 +161,16 @@ function mucosa(view) {
   return (mucosaCache[view] = c);
 }
 
+// the field shape a view's content is clipped to (scope and microscope circle, ultrasound/MRI window); xray, CT and
+// open surgery draw edge to edge
+export function clipField(g, view) {
+  if (view === 'xray' || view === 'ct' || view === 'open') return;
+  g.beginPath(); if (view === 'ultra' || view === 'mri') fanPath(g, view); else g.arc(FIELD.x, FIELD.y, FIELD.r, 0, TAU); g.clip();
+}
+export const FIELD_GEOM = FIELD;
 export function begin(g, R, view) {
   g.save();
-  if (R.shake > 0) g.translate((Math.sin(R.t * 61) * 6) * R.shake, (Math.cos(R.t * 47) * 6) * R.shake);
+  if (R.shake > 0 && !R3.on) g.translate((Math.sin(R.t * 61) * 6) * R.shake, (Math.cos(R.t * 47) * 6) * R.shake);
   if (view === 'xray' || view === 'ct') {
     const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, view === 'ct' ? '#2a2b2e' : '#a9a7a0'); gr.addColorStop(1, view === 'ct' ? '#1a1b1d' : '#8d8b84');
     g.fillStyle = gr; g.fillRect(-20, -20, W + 40, H + 40);
@@ -159,9 +179,11 @@ export function begin(g, R, view) {
     const bg = openBackdrop();
     if (bg) g.drawImage(bg, 0, 0, W, H); else { g.fillStyle = '#1f5f63'; g.fillRect(-20, -20, W + 40, H + 40); }
     // overhead lamp: a soft warm hotspot that drifts a touch as the light is nudged
-    const lx = 176 + Math.sin(R.t * 0.21) * 10, ly = 300 + Math.cos(R.t * 0.17) * 8;
-    const lamp = g.createRadialGradient(lx, ly, 10, lx, ly, 230); lamp.addColorStop(0, 'rgba(255,246,228,.16)'); lamp.addColorStop(1, 'rgba(255,246,228,0)');
-    g.fillStyle = lamp; roundRect(g, 26, 116, 308, 420, 26); g.fill();
+    if (!R3.on) { // in 3D the lamp is a real light
+      const lx = 176 + Math.sin(R.t * 0.21) * 10, ly = 300 + Math.cos(R.t * 0.17) * 8;
+      const lamp = g.createRadialGradient(lx, ly, 10, lx, ly, 230); lamp.addColorStop(0, 'rgba(255,246,228,.16)'); lamp.addColorStop(1, 'rgba(255,246,228,0)');
+      g.fillStyle = lamp; roundRect(g, 26, 116, 308, 420, 26); g.fill();
+    }
     for (const [x, y, a] of [[40, 330, 0], [320, 330, Math.PI]]) {
       g.save(); g.translate(x, y); g.rotate(a);
       g.fillStyle = 'rgba(0,0,0,.25)'; roundRect(g, -28, -22, 36, 54, 7); g.fill();
@@ -185,11 +207,25 @@ export function begin(g, R, view) {
     if (view === 'scope' || view === 'micro') { const t = mucosa(view); if (t) g.drawImage(t, FIELD.x - FIELD.r, FIELD.y - FIELD.r, FIELD.r * 2, FIELD.r * 2); }
   }
 }
+// monitor overlays: the small readouts real imaging screens carry (drawn on the unlit overlay in 3D)
+export function readouts(g, R, view) {
+  g.save(); g.font = '600 9px "Spline Sans Mono", ui-monospace, monospace'; g.textBaseline = 'middle';
+  const tc = (txt, x, y, al = 'left', a = 0.55, col = '255,255,255') => { g.textAlign = al; g.fillStyle = `rgba(${col},${a})`; g.fillText(txt, x, y); };
+  const clock = (t) => { const m = Math.floor(t / 60), ss = Math.floor(t % 60), cs = Math.floor((t * 100) % 100); return `${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}.${String(cs).padStart(2, '0')}`; };
+  if (view === 'xray') { tc('AP', 14, 106, 'left', 0.55, '20,20,22'); tc('FLUORO  80 kV  4.2 mA', 14, 566, 'left', 0.5, '20,20,22'); tc(clock(R.t), 346, 566, 'right', 0.5, '20,20,22'); g.fillStyle = 'rgba(20,20,22,.45)'; for (let k = 0; k <= 5; k++) g.fillRect(340, 200 + k * 30, k % 5 ? 4 : 8, 1); }
+  else if (view === 'ultra') { for (let k = 0; k <= 8; k++) { const y = 120 + k * 50; g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(8, y, k % 2 ? 4 : 8, 1); if (!(k % 2)) tc(String(k / 2), 20, y, 'left', 0.45); } tc('MI 0.9  TIS 0.4', 346, 106, 'right'); tc('12L  B-MODE', 14, 566); g.fillStyle = 'rgba(122,255,216,.7)'; g.beginPath(); g.arc(160, 116, 3, 0, TAU); g.fill(); }
+  else if (view === 'mri') { tc('T2  AX  3.0T', 24, 150); tc('SL 14/28', 336, 150, 'right'); tc('R', 26, 330); tc('L', 334, 330, 'right'); tc('TEMP MAP', 336, 510, 'right', 0.45); }
+  else if (view === 'ct') { tc('W 400  L 40', 14, 106); tc('SE 2  IM 63', 346, 106, 'right'); tc(clock(R.t), 346, 566, 'right', 0.45); }
+  else if (view === 'scope') { tc(clock(R.t), 300, 548, 'right', 0.5); tc('WL', 70, 548, 'left', 0.5); }
+  else if (view === 'micro') { g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 1; for (let k = 0; k < 36; k++) { const a = (k / 36) * TAU, r0 = FIELD.r - (k % 3 ? 6 : 12); g.beginPath(); g.moveTo(FIELD.x + Math.cos(a) * r0, FIELD.y + Math.sin(a) * r0); g.lineTo(FIELD.x + Math.cos(a) * (FIELD.r - 2), FIELD.y + Math.sin(a) * (FIELD.r - 2)); g.stroke(); } tc('×16', 346, 548, 'right', 0.5); }
+  g.restore();
+}
+
 export function end(g, R, view) {
   if (view === 'scope' || view === 'micro' || view === 'open') {
     const p = detailPattern(g);
     if (p) { g.save(); g.globalCompositeOperation = 'soft-light'; g.globalAlpha = view === 'open' ? 0.35 : 0.5; g.fillStyle = p; if (view === 'open') { roundRect(g, 26, 116, 308, 420, 26); g.fill(); } else g.fillRect(0, 0, W, H); g.restore(); }
-    if (view === 'scope') { // wet glints that drift a little as the scope breathes
+    if (view === 'scope' && !R3.on) { // wet glints that drift a little as the scope breathes
       g.save(); g.globalCompositeOperation = 'lighter';
       for (const [dx, dy, rx, ry, a] of GLINTS) { const x = FIELD.x + dx + Math.sin(R.t * 0.6 + dx) * 4, y = FIELD.y + dy + Math.cos(R.t * 0.5 + dy) * 3; const gr = g.createRadialGradient(x, y, 0, x, y, rx); gr.addColorStop(0, 'rgba(255,250,245,.55)'); gr.addColorStop(1, 'rgba(255,250,245,0)'); g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, rx, ry, a, 0, TAU); g.fill(); }
       g.restore();
@@ -199,7 +235,7 @@ export function end(g, R, view) {
     if (view === 'ultra') { const p = grainPattern(g); if (p) { g.fillStyle = p; g.globalAlpha = 0.9; g.fillRect(0, 0, W, H); g.globalAlpha = 1; } }
     const v = g.createRadialGradient(FIELD.x, FIELD.y, FIELD.r * 0.6, FIELD.x, FIELD.y, FIELD.r);
     v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, view === 'micro' ? 'rgba(20,10,5,.55)' : 'rgba(0,0,0,.7)');
-    g.fillStyle = v; g.fillRect(0, 0, W, H);
+    if (!R3.on || view === 'ultra' || view === 'mri') { g.fillStyle = v; g.fillRect(0, 0, W, H); }
     g.restore();
     g.strokeStyle = 'rgba(255,255,255,.14)'; g.lineWidth = 2; g.beginPath();
     if (view === 'ultra' || view === 'mri') fanPath(g, view); else g.arc(FIELD.x, FIELD.y, FIELD.r, 0, TAU);
@@ -212,17 +248,8 @@ export function end(g, R, view) {
   } else if (view !== 'open') {
     const p = grainPattern(g); if (p) { g.fillStyle = p; g.fillRect(0, 0, W, H); }
   }
-  // monitor overlays: the small readouts real imaging screens carry
-  g.save(); g.font = '600 9px "Spline Sans Mono", ui-monospace, monospace'; g.textBaseline = 'middle';
-  const tc = (txt, x, y, al = 'left', a = 0.55, col = '255,255,255') => { g.textAlign = al; g.fillStyle = `rgba(${col},${a})`; g.fillText(txt, x, y); };
-  const clock = (t) => { const m = Math.floor(t / 60), ss = Math.floor(t % 60), cs = Math.floor((t * 100) % 100); return `${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}.${String(cs).padStart(2, '0')}`; };
-  if (view === 'xray') { tc('AP', 14, 106, 'left', 0.55, '20,20,22'); tc('FLUORO  80 kV  4.2 mA', 14, 566, 'left', 0.5, '20,20,22'); tc(clock(R.t), 346, 566, 'right', 0.5, '20,20,22'); g.fillStyle = 'rgba(20,20,22,.45)'; for (let k = 0; k <= 5; k++) g.fillRect(340, 200 + k * 30, k % 5 ? 4 : 8, 1); }
-  else if (view === 'ultra') { for (let k = 0; k <= 8; k++) { const y = 120 + k * 50; g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(8, y, k % 2 ? 4 : 8, 1); if (!(k % 2)) tc(String(k / 2), 20, y, 'left', 0.45); } tc('MI 0.9  TIS 0.4', 346, 106, 'right'); tc('12L  B-MODE', 14, 566); g.fillStyle = 'rgba(122,255,216,.7)'; g.beginPath(); g.arc(160, 116, 3, 0, TAU); g.fill(); }
-  else if (view === 'mri') { tc('T2  AX  3.0T', 24, 150); tc('SL 14/28', 336, 150, 'right'); tc('R', 26, 330); tc('L', 334, 330, 'right'); tc('TEMP MAP', 336, 510, 'right', 0.45); }
-  else if (view === 'ct') { tc('W 400  L 40', 14, 106); tc('SE 2  IM 63', 346, 106, 'right'); tc(clock(R.t), 346, 566, 'right', 0.45); }
-  else if (view === 'scope') { tc(clock(R.t), 300, 548, 'right', 0.5); tc('WL', 70, 548, 'left', 0.5); }
-  else if (view === 'micro') { g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 1; for (let k = 0; k < 36; k++) { const a = (k / 36) * TAU, r0 = FIELD.r - (k % 3 ? 6 : 12); g.beginPath(); g.moveTo(FIELD.x + Math.cos(a) * r0, FIELD.y + Math.sin(a) * r0); g.lineTo(FIELD.x + Math.cos(a) * (FIELD.r - 2), FIELD.y + Math.sin(a) * (FIELD.r - 2)); g.stroke(); } tc('×16', 346, 548, 'right', 0.5); }
-  g.restore();
+  if (!R3.on) readouts(g, R, view);
+  if (R3.on) { g.restore(); return; } // the post chain grades; particles are 3D emitters
   // colour grade: cool shadows, warm highlights, very light
   const gg = g.createLinearGradient(0, 0, 0, H); gg.addColorStop(0, 'rgba(255,214,170,.10)'); gg.addColorStop(1, 'rgba(70,120,170,.12)');
   g.save(); g.globalCompositeOperation = 'soft-light'; g.fillStyle = gg; g.fillRect(-20, -20, W + 40, H + 40); g.restore();
@@ -247,7 +274,7 @@ export function smoothPoly(g, pts) {
 }
 export function blob(g, pts, fill, edge = null, shade = true) {
   smoothPoly(g, pts); g.fillStyle = fill; g.fill();
-  if (shade) { let cx = 0, cy = 0; for (const p of pts) { cx += p[0]; cy += p[1]; } cx /= pts.length; cy /= pts.length; let r = 0; for (const p of pts) r = Math.max(r, Math.hypot(p[0] - cx, p[1] - cy));
+  if (shade && !R3.on) { let cx = 0, cy = 0; for (const p of pts) { cx += p[0]; cy += p[1]; } cx /= pts.length; cy /= pts.length; let r = 0; for (const p of pts) r = Math.max(r, Math.hypot(p[0] - cx, p[1] - cy));
     const gr = g.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r * 1.1); gr.addColorStop(0, 'rgba(255,255,255,.28)'); gr.addColorStop(0.6, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(0,0,0,.22)');
     g.fillStyle = gr; g.fill(); }
   if (edge) { g.strokeStyle = edge; g.lineWidth = 1.5; g.stroke(); }
@@ -257,11 +284,13 @@ export function tube(g, pts, w, color, edge = null) {
   g.lineCap = 'round'; g.lineJoin = 'round';
   if (edge) { g.strokeStyle = edge; g.lineWidth = w + 4; poly(g, pts, false); g.stroke(); }
   g.strokeStyle = color; g.lineWidth = w; poly(g, pts, false); g.stroke();
+  if (R3.on) return; // lit for real in 3D
   g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = Math.max(1, w * 0.22); g.save(); g.translate(-w * 0.18, -w * 0.18); poly(g, pts, false); g.stroke(); g.restore();
 }
-export function ring(g, x, y, r, color = C.amber, w = 2.5, dash = null) { g.strokeStyle = color; g.lineWidth = w; if (dash) g.setLineDash(dash); g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.setLineDash([]); }
+export function ring(g, x, y, r, color = C.amber, w = 2.5, dash = null) { if (R3.on) g = toOv(g); g.strokeStyle = color; g.lineWidth = w; if (dash) g.setLineDash(dash); g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.setLineDash([]); }
 export function dot(g, x, y, r, color) { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
 export function glow(g, x, y, r, color = 'rgba(255,190,90,') {
+  if (R3.on) { const [tx, ty] = xf(g, x, y); R3.glows.push({ x: tx, y: ty, r: r * xs(g), c: color }); return; }
   const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, color + '0.9)'); gr.addColorStop(0.35, color + '0.35)'); gr.addColorStop(1, color + '0)');
   const op = g.globalCompositeOperation; g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.globalCompositeOperation = op;
 }
@@ -269,10 +298,11 @@ export function glow(g, x, y, r, color = 'rgba(255,190,90,') {
 function withShadow(g, fn) { g.save(); g.shadowColor = 'rgba(0,0,0,.42)'; g.shadowBlur = 7; g.shadowOffsetX = 4; g.shadowOffsetY = 6; fn(); g.restore(); }
 const steelGrad = (g, x0, y0, x1, y1) => { const gr = g.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, '#f4f6fa'); gr.addColorStop(0.45, '#a9aeb7'); gr.addColorStop(0.55, '#d8dce3'); gr.addColorStop(1, '#6d727b'); return gr; };
 export function label(g, text, x, y, color = C.txt, size = 12, align = 'center') {
+  if (R3.on) g = toOv(g);
   g.font = `700 ${size}px "Atkinson Hyperlegible", system-ui, sans-serif`; g.textAlign = align; g.textBaseline = 'middle';
   g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.55)'; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y);
 }
-export function check(g, x, y, s = 9, color = C.ok) { g.strokeStyle = color; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - s, y); g.lineTo(x - s * 0.3, y + s * 0.7); g.lineTo(x + s, y - s * 0.7); g.stroke(); }
+export function check(g, x, y, s = 9, color = C.ok) { if (R3.on) g = toOv(g); g.strokeStyle = color; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - s, y); g.lineTo(x - s * 0.3, y + s * 0.7); g.lineTo(x + s, y - s * 0.7); g.stroke(); }
 // a pulsing bleeding point: dark red, soft, no spray
 export function bleedSpot(g, x, y, t, r = 9) {
   const k = 0.75 + 0.25 * Math.sin(t * 9);
@@ -349,7 +379,7 @@ export function drawGrid(g, G, color) {
 export const heatColor = (v) => v <= 0.02 ? [0, 0, 0, 0] : v < 0.5 ? [255, 180, 60, Math.floor(v * 2 * 150)] : v < 1 ? [255, 120 - (v - 0.5) * 140, 40, 170] : [255, 60, 40, 190];
 
 // ---------- tools ----------
-export function needle(g, x, y, ang = -0.6, thread = null) { withShadow(g, () => needle0(g, x, y, ang, thread)); }
+export function needle(g, x, y, ang = -0.6, thread = null) { if (R3.on && R3.tools3d) { tool3(g, 'needle', x, y, ang); if (thread) { g.strokeStyle = '#6aa8ff'; g.lineWidth = 1.6; poly(g, thread, false); g.stroke(); } return; } withShadow(g, () => needle0(g, x, y, ang, thread)); }
 function needle0(g, x, y, ang, thread) {
   g.save(); g.translate(x, y); g.rotate(ang);
   g.strokeStyle = C.steel; g.lineWidth = 2.6; g.lineCap = 'round'; g.beginPath(); g.arc(-12, 0, 12, -Math.PI * 0.05, Math.PI * 0.85); g.stroke();
@@ -357,14 +387,14 @@ function needle0(g, x, y, ang, thread) {
   g.restore();
   if (thread) { g.strokeStyle = '#6aa8ff'; g.lineWidth = 1.6; poly(g, thread, false); g.stroke(); }
 }
-export function laser(g, x, y, ang, on, len = 120) { withShadow(g, () => laser0(g, x, y, ang, len)); if (on) { glow(g, x, y, 22, 'rgba(120,255,160,'); dot(g, x, y, 3, '#eaffef'); } else dot(g, x, y, 2.5, '#58e08a'); }
+export function laser(g, x, y, ang, on, len = 120) { if (R3.on && R3.tools3d) { tool3(g, 'laser', x, y, ang, { on: !!on }); if (on) glow(g, x, y, 22, 'rgba(120,255,160,'); return; } withShadow(g, () => laser0(g, x, y, ang, len)); if (on) { glow(g, x, y, 22, 'rgba(120,255,160,'); dot(g, x, y, 3, '#eaffef'); } else dot(g, x, y, 2.5, '#58e08a'); }
 function laser0(g, x, y, ang, len) {
   g.save(); g.translate(x, y); g.rotate(ang);
   g.strokeStyle = '#9fa4ac'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, len); g.lineTo(0, 8); g.stroke();
   g.strokeStyle = '#e8eaee'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, len); g.lineTo(0, 2); g.stroke();
   g.restore();
 }
-export function grasper(g, x, y, ang, open = 0.5, color = C.steel) { withShadow(g, () => grasper0(g, x, y, ang, open, color)); }
+export function grasper(g, x, y, ang, open = 0.5, color = C.steel) { if (R3.on && R3.tools3d) return tool3(g, 'grasper', x, y, ang, { open, color }); withShadow(g, () => grasper0(g, x, y, ang, open, color)); }
 function grasper0(g, x, y, ang, open, color) {
   g.save(); g.translate(x, y); g.rotate(ang);
   g.strokeStyle = steelGrad(g, -4, 0, 4, 0); g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, 20); g.lineTo(0, 200); g.stroke();
@@ -373,25 +403,26 @@ function grasper0(g, x, y, ang, open, color) {
   for (const s of [-1, 1]) { g.save(); g.rotate(s * o); g.beginPath(); g.moveTo(0, 18); g.lineTo(0, -4); g.stroke(); g.restore(); }
   g.restore();
 }
-export function clipTool(g, x, y, ang, open = 1, color = C.steel) { withShadow(g, () => clip0(g, x, y, ang, open, color)); }
+export function clipTool(g, x, y, ang, open = 1, color = C.steel) { if (R3.on && R3.tools3d) return tool3(g, 'clip', x, y, ang, { open, color }); withShadow(g, () => clip0(g, x, y, ang, open, color)); }
 function clip0(g, x, y, ang, open, color) {
   g.save(); g.translate(x, y); g.rotate(ang);
   const o = 0.05 + open * 0.42; g.strokeStyle = color; g.lineWidth = 3.5; g.lineCap = 'round';
   for (const s of [-1, 1]) { g.save(); g.rotate(s * o); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -22); g.stroke(); g.restore(); }
   g.restore();
 }
-export function scalpel(g, x, y, ang) { withShadow(g, () => scalpel0(g, x, y, ang)); }
+export function scalpel(g, x, y, ang) { if (R3.on && R3.tools3d) return tool3(g, 'scalpel', x, y, ang); withShadow(g, () => scalpel0(g, x, y, ang)); }
 function scalpel0(g, x, y, ang) {
   g.save(); g.translate(x, y); g.rotate(ang);
   g.fillStyle = steelGrad(g, -2, 0, 7, 0); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(7, 10, 4, 24); g.lineTo(-2, 24); g.closePath(); g.fill();
   g.fillStyle = '#3c4048'; g.fillRect(-3, 24, 6, 70); g.restore();
 }
-export function probeTip(g, x, y, ang, color = C.steel, w = 5) { withShadow(g, () => probe0(g, x, y, ang, color, w)); }
+export function probeTip(g, x, y, ang, color = C.steel, w = 5) { if (R3.on && R3.tools3d) return tool3(g, 'probe', x, y, ang, { color, w }); withShadow(g, () => probe0(g, x, y, ang, color, w)); }
 function probe0(g, x, y, ang, color, w) {
   g.save(); g.translate(x, y); g.rotate(ang); g.strokeStyle = color === C.steel ? steelGrad(g, -w, 0, w, 0) : color; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 220); g.stroke(); g.restore();
 }
 export function crosshair(g, x, y, r = 16, color = C.amber) {
+  if (R3.on) g = toOv(g);
   g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r, 0, TAU); g.moveTo(x - r - 6, y); g.lineTo(x - r + 5, y); g.moveTo(x + r - 5, y); g.lineTo(x + r + 6, y); g.moveTo(x, y - r - 6); g.lineTo(x, y - r + 5); g.moveTo(x, y + r - 5); g.lineTo(x, y + r + 6); g.stroke();
 }
 // a finger marker so the thumb never hides the tool: a faint line from finger to tip
-export function lead(g, I) { if (!I || !I.down) return; g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(I.fx, I.fy); g.lineTo(I.x, I.y); g.stroke(); g.setLineDash([]); }
+export function lead(g, I) { if (!I || !I.down) return; if (R3.on) g = toOv(g); g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(I.fx, I.fy); g.lineTo(I.x, I.y); g.stroke(); g.setLineDash([]); }

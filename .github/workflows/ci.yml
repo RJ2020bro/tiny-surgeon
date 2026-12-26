@@ -28,8 +28,22 @@ jobs:
           npm run playtest
       - name: Graphics check (each quality tier compiles its shaders and draws)
         run: node scripts/gfxcheck.cjs
-      - name: Operating room check (every procedure drawn and played by its bot)
+      - name: Operating room check in 3D (every procedure staged, drawn and played by its bot)
         run: node scripts/opscheck.cjs
+        env:
+          OPS_QUALITY: medium
+      - name: Operating room check in WebKit (the engine iPhones use), 3D, a sample of procedures
+        run: |
+          npx playwright install --with-deps webkit
+          node scripts/opscheck.cjs
+        env:
+          OPS_BROWSER: webkit
+          OPS_QUALITY: medium
+          OPS_ONLY: coronary-stent,polyp,cataract,wound,seeds,brain-laser,gallbladder,tendon
+      - name: Operating room check in 2D (the low tier)
+        run: node scripts/opscheck.cjs
+        env:
+          OPS_QUALITY: low
       - name: Keep the Operating room screenshots
         if: always()
         uses: actions/upload-artifact@v4

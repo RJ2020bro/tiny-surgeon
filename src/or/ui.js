@@ -1,5 +1,6 @@
 // Operating room UI: the procedure list, the full-screen overlay a procedure runs in, pause and results.
-// Everything is built here, so index.html only gets an entry button. The three.js scene stops drawing while it's open.
+// Everything is built here, so index.html only gets an entry button. With a 3D host (every tier but low), procedures are
+// staged in 3D by three/or3d.js through the game's own renderer; otherwise (and in headless tests) they draw in 2D.
 import { PROCS, SPECIALTIES } from './procedures.js';
 import { createRun, update, starsFor, makeDriver } from './engine.js';
 import * as D from './draw.js';
@@ -21,7 +22,9 @@ const CSS = `
 #ops .btns { position: sticky; bottom: 0; margin: 0 -22px; padding: 12px 22px 18px; background: linear-gradient(rgba(14,15,17,0), var(--glass) 30%); }
 #or { position: fixed; inset: 0; display: none; background: #050505; touch-action: none; z-index: 20; }
 #or.show { display: block; }
-#or canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#or canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; pointer-events: none; }
+#or.o3d { background: transparent; } #or.o3d canvas { will-change: transform; }
+#or .oin { position: absolute; inset: 0; touch-action: none; }
 #or .otop { position: absolute; left: 0; right: 0; top: 0; padding: calc(10px + var(--st)) calc(12px + var(--sr)) 10px calc(12px + var(--sl)); display: grid; grid-template-columns: 44px 1fr; gap: 10px; align-items: center; background: linear-gradient(rgba(5,5,5,.86), rgba(5,5,5,0)); pointer-events: none; }
 #or .otop > * { pointer-events: auto; }
 #or .opause { width: 44px; height: 44px; border-radius: 50%; background: rgba(14,15,17,.8); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.3); color: var(--txt); font: 700 15px/1 var(--mono); }
@@ -52,7 +55,7 @@ const starRow = (n) => Array.from({ length: 3 }, (_, i) => `<span class="star ${
 const VIEW_BG = { xray: '#9a9891', ct: '#1f2022', open: '#1f5f63', scope: '#050505', micro: '#0e130f', ultra: '#050505', mri: '#050505' };
 const SFX = { step: (A) => A.catch(), win: (A) => A.win(), miss: (A) => A.miss(), tick: (A) => A.snap(0.3), bump: (A) => A.bump() };
 
-export function initOps({ Save, Audio, onEnter, onExit }) {
+export function initOps({ Save, Audio, onEnter, onExit, three = null }) {
   const style = el('style'); style.textContent = CSS; document.head.appendChild(style);
   // list screen
   const list = el('section', 'ui'); list.id = 'ops';
@@ -63,7 +66,7 @@ export function initOps({ Save, Audio, onEnter, onExit }) {
   document.body.appendChild(list);
   // overlay
   const ov = el('div'); ov.id = 'or';
-  ov.innerHTML = `<canvas></canvas>
+  ov.innerHTML = `<canvas></canvas><div class="oin"></div>
     <div class="otop"><button class="opause" aria-label="Pause">II</button><div><div class="oname"></div><div class="ostep"></div></div>
       <div class="ometer"><div class="band"></div><div class="fill"></div><span></span></div></div>
     <div class="oflash"></div><div class="opop"></div><div class="ohint"></div><div class="oacts"></div>
@@ -74,7 +77,15 @@ export function initOps({ Save, Audio, onEnter, onExit }) {
       <div class="small" id="or-rn"></div><div class="small" id="or-rb"></div>
       <div class="btns"><button class="btn" id="or-next">Next procedure</button><button class="btn alt" id="or-retry">Retry</button><button class="btn alt" id="or-list">Procedures</button></div></div></div>`;
   document.body.appendChild(ov);
-  const cv = ov.querySelector('canvas'), g = cv.getContext('2d');
+  const cv = ov.querySelector('canvas'), g = cv.getContext('2d'), inp = ov.querySelector('.oin');
+  // 3D staging is built on the first procedure, not at boot; any failure (or a lost GL context) falls back to 2D
+  let o3d = null, use3d = !!three;
+  function ensure3d() {
+    if (!use3d || o3d) return o3d;
+    try { o3d = three.create(); o3d.attachOverlay(cv); ov.classList.add('o3d'); } catch (e) { console.warn('3D operating room unavailable', e); use3d = false; o3d = null; }
+    return o3d;
+  }
+  function drop3d() { use3d = false; o3d = null; ov.classList.remove('o3d'); cv.removeAttribute('style'); if (run) resize(); }
   const q = (s) => ov.querySelector(s);
 
   let spec = 'all', run = null, idx = 0, attempt = 1, raf = 0, last = 0, acc = 0, paused = false, resT = 0, popT = 0, actKey = '';
@@ -116,11 +127,13 @@ export function initOps({ Save, Audio, onEnter, onExit }) {
     q('.oname').textContent = def.name; $('or-goal').textContent = def.goal;
     Object.assign(raw, { down: false, act: null, held: {} }); pid = null; seen = true; upLate = false; hudCache = {};
     Audio.music(SPECIALTIES.findIndex((s) => s.id === def.spec));
+    if (ensure3d()) o3d.enter(def);
     resize(); last = performance.now(); acc = 0; if (!raf) raf = requestAnimationFrame(frame);
   }
   function stopLoop() { if (raf) cancelAnimationFrame(raf); raf = 0; }
   function resize() {
     dpr = Math.min(2, devicePixelRatio || 1); const w = innerWidth, h = innerHeight;
+    if (o3d) { o3d.resize(); scale = 1; return; }
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     scale = Math.min(w / W, h / H); ox = (w - W * scale) / 2; oy = (h - H * scale) / 2;
   }
@@ -131,10 +144,11 @@ export function initOps({ Save, Audio, onEnter, onExit }) {
     let dt = (now - last) / 1000; last = now; if (dt > 0.1) dt = 0.1;
     if (run && !paused && !run.done) { acc += dt; let n = 0; while (acc >= 1 / 60 && n < 6) { update(run, 1 / 60, raw); raw.act = null; seen = true; if (upLate) { upLate = false; raw.down = false; } acc -= 1 / 60; n++; } if (n === 6) acc = 0; }
     const still = paused || q('#or-res').classList.contains('show');
-    if (run) { flushFx(); hud(); if (!still || !drawnStill) draw(); drawnStill = still; if (run.done && !paused) { resT += dt; if (resT > 0.7 && !q('#or-res').classList.contains('show')) results(); } }
+    if (run) { flushFx(); hud(); if (!still || !drawnStill) draw(dt); drawnStill = still; if (run.done && !paused) { resT += dt; if (resT > 0.7 && !q('#or-res').classList.contains('show')) results(); } }
   }
-  function draw() {
+  function draw(dt = 1 / 60) {
     const def = run.def;
+    if (o3d) { if (three.bloom) o3d.setBloom(three.bloom()); o3d.frame(run, dt); return; }
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = VIEW_BG[def.view] || '#050505'; g.fillRect(0, 0, cv.width, cv.height);
     g.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
     D.begin(g, run, def.view); def.draw(run, g, D); D.end(g, run, def.view);
@@ -194,15 +208,15 @@ export function initOps({ Save, Audio, onEnter, onExit }) {
   addEventListener('keydown', (e) => { if (e.code === 'Escape' && ov.classList.contains('show')) pause(!paused); });
 
   // ---------- input: finger position in design space ----------
-  const toDesign = (e) => { raw.x = (e.clientX - ox) / scale; raw.y = (e.clientY - oy) / scale; };
+  const toDesign = (e) => { if (o3d) { const [x, y] = o3d.toDesign(e.clientX, e.clientY); raw.x = x; raw.y = y; return; } raw.x = (e.clientX - ox) / scale; raw.y = (e.clientY - oy) / scale; };
   let pid = null, seen = true, upLate = false; // seen: the engine has had a frame with this press; upLate: release waits one update
-  cv.addEventListener('pointerdown', (e) => { if (pid !== null || paused) return; pid = e.pointerId; toDesign(e); raw.down = true; seen = false; upLate = false; try { cv.setPointerCapture(pid); } catch (_) { /* ok */ } });
-  cv.addEventListener('pointermove', (e) => { if (e.pointerId === pid) toDesign(e); });
+  inp.addEventListener('pointerdown', (e) => { if (pid !== null || paused) return; pid = e.pointerId; toDesign(e); raw.down = true; seen = false; upLate = false; try { inp.setPointerCapture(pid); } catch (_) { /* ok */ } });
+  inp.addEventListener('pointermove', (e) => { if (e.pointerId === pid) toDesign(e); });
   const release = () => { pid = null; if (seen) raw.down = false; else upLate = true; };
-  cv.addEventListener('pointerup', (e) => { if (e.pointerId === pid) { toDesign(e); release(); } });
-  cv.addEventListener('lostpointercapture', (e) => { if (e.pointerId === pid) release(); });
+  inp.addEventListener('pointerup', (e) => { if (e.pointerId === pid) { toDesign(e); release(); } });
+  inp.addEventListener('lostpointercapture', (e) => { if (e.pointerId === pid) release(); });
   // an edge swipe or system gesture cancels the touch: treat it as a pause, not a release
-  cv.addEventListener('pointercancel', (e) => { if (e.pointerId === pid) { pid = null; raw.down = false; pause(true); } });
+  inp.addEventListener('pointercancel', (e) => { if (e.pointerId === pid) { pid = null; raw.down = false; pause(true); } });
 
   // test hooks: drive a procedure with its bot through the real overlay and drawing code
   const sim = {
@@ -212,10 +226,11 @@ export function initOps({ Save, Audio, onEnter, onExit }) {
       run.sfx.length = 0; hud(); const t0 = performance.now(); draw(); const ms = performance.now() - t0;
       return { t: run.t, done: run.done, result: run.result, ms };
     },
-    shot(q = 0.7) { return cv.toDataURL('image/jpeg', q); },
+    shot(q = 0.7) { return o3d ? null : cv.toDataURL('image/jpeg', q); },
+    is3d: () => !!o3d,
     finish() { while (!run.done && run.t < run.def.time + 2) sim.step(1200); if (!run.done) run.finish(run.partial, 'Out of time'); hud(); draw(); return run.result; },
   };
-  window.__or = { PROCS, start, run: () => run, raw, openList, sim };
-  return { openList, renderList, count: PROCS.length, stars: () => PROCS.reduce((a, p) => a + ((Save.ops(p.id) || {}).stars || 0), 0), isOpen: () => ov.classList.contains('show') || list.classList.contains('show') };
+  window.__or = { PROCS, start, run: () => run, raw, openList, sim, o3d: () => o3d };
+  return { lost: drop3d, busy: () => !!run && ov.classList.contains('show') && !paused && !run.done, openList, renderList, count: PROCS.length, stars: () => PROCS.reduce((a, p) => a + ((Save.ops(p.id) || {}).stars || 0), 0), isOpen: () => ov.classList.contains('show') || list.classList.contains('show') };
 }
 export { starsFor };
