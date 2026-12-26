@@ -22,6 +22,20 @@ Each hit costs at most one robot, and you can pick up spare robots on the way. Y
 4. **Tumor run** (liver artery): narrowings, debris and a collapse on the way to a tumor.
 5. **The clot** (brain artery): everything at once, with a small target.
 
+## Operating room
+
+50 hands-on procedures, open from the start, each its own small game with its own tool and goal. Eleven specialties: heart and vessels, brain and nerves, eye, ear nose and throat, lungs, stomach and gut, kidney and bladder, bones and joints, skin and repair, women's health, and cancer. A few examples:
+
+- **Coronary stent**: the artery only shows on x-ray when you puff dye; place the stent across the narrowing and inflate it to the right size.
+- **Racing heart fix**: probe the heart's wiring ring hot-or-cold style to find the extra pathway, then burn just that spot.
+- **Aneurysm coils**: a packing puzzle, fitting big, medium and small coils into an odd-shaped bulge.
+- **Cataract surgery**: four stages: tear a round opening, crack the lens, clear the pieces, centre the new lens.
+- **Airway tumour laser**: the laser is only safe with the oxygen turned down, but the patient needs it, so you balance the two.
+- **Gallbladder removal**: clear the fat until you can tell which tubes really go into the gallbladder, clip only those, then peel it free.
+- **Cornea transplant**: stitch order matters: always go opposite the last stitch, or the new cornea pulls crooked.
+
+Every procedure scores 0 to 100 (stars at 40, 70 and 90), and some steps can end in a complication. Simplified, bloodless game versions of real operations: real ones need surgeons, imaging and whole teams.
+
 **Deep dive** (unlocks after Valves): endless legs built from a random seed, each faster and busier, with fewer spare robots. Your score is how far the swarm gets.
 
 ## Options
@@ -74,8 +88,10 @@ Force a tier with `?quality=low`, `?quality=medium` or `?quality=high` (this tur
 ```
 npm install
 npm run build                 # bundles src/ into game.js
-npm test                      # stage data checks (every obstacle fits, Deep dive legs are fair and repeatable) and the quality governor
+npm test                      # stage data checks (every obstacle fits, Deep dive legs are fair and repeatable), the quality governor, and every Operating room procedure played by a person-like bot
+node scripts/ops-scores.mjs   # bot / idle / random-tapping scores for each procedure
 npm run playtest              # bot plays all five stages in Chromium (serves the repo itself; needs Playwright)
+node scripts/opscheck.cjs     # every procedure drawn and played in Chromium on a phone-sized screen, screenshots to ops-shots/
 node scripts/gfxcheck.cjs     # each quality tier compiles and draws a valve and an open vessel; the valve reflection shows; bloom only picks up emitters; screenshots in gfx-shots/
 ```
 

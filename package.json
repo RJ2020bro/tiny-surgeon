@@ -1,7 +1,7 @@
 {
   "name": "tiny-surgeon",
   "version": "1.0.0",
-  "description": "Steer a magnetic origami microrobot upstream to clear a stroke clot.",
+  "description": "Steer a swarm of origami microrobots through blood vessels, and run 50 hands-on surgery minigames in the Operating room.",
   "scripts": {
     "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2019 --outfile=game.js",
     "playtest": "node scripts/playtest.cjs",
