@@ -145,11 +145,11 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   })();
   scene.add(frame);
   const probe = (() => {
-    const plast = new THREE.MeshPhysicalMaterial({ color: 0xe9e4da, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.25, envMap: env, envMapIntensity: env ? 0.5 : 0 });
-    const lens = new THREE.MeshPhysicalMaterial({ color: 0x2a2f38, roughness: 0.3, clearcoat: 1, envMap: env, envMapIntensity: env ? 0.6 : 0 });
+    const plast = new THREE.MeshPhysicalMaterial({ color: 0x5b616c, roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.25, envMap: env, envMapIntensity: env ? 0.5 : 0 });
+    const lens = new THREE.MeshPhysicalMaterial({ color: 0x15181d, roughness: 0.3, clearcoat: 1, envMap: env, envMapIntensity: env ? 0.6 : 0 });
     const g = new THREE.Group();
     const head = new THREE.Mesh(new THREE.CylinderGeometry(31, 31, 22, 40, 1, false, -0.6, 1.2), lens); head.rotation.x = Math.PI / 2; head.position.set(0, 18, 0); head.scale.set(1, 1, 0.9); // the curved face
-    const body = new THREE.Mesh(new THREE.BoxGeometry(56, 70, 24, 2, 2, 2), plast); body.position.y = 62;
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(20, 44, 6, 20), plast); body.scale.set(1.35, 1, 0.6); body.position.y = 64;
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(9, 12, 60, 20), plast); neck.position.y = 124;
     const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 150, 0), new THREE.Vector3(0, 230, 10), new THREE.Vector3(40, 320, 40), new THREE.Vector3(120, 380, 60)]), 40, 4.5, 10), lens);
     g.add(head, body, neck, cable); g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
@@ -217,7 +217,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
     if (V.light === 'scope') { key.intensity = 2.6e6; key.decay = 2; key.angle = 0.75; key.penumbra = 0.8; hemi.intensity = 0.12; rim.intensity = 0.05; }
     else if (V.light === 'coax') { key.intensity = 3.2e6; key.decay = 2; key.angle = 0.55; key.penumbra = 0.7; hemi.intensity = 0.35; rim.intensity = 0.2; }
     else if (V.light === 'lamp') { key.intensity = 5.5e6; key.decay = 2; key.angle = 0.5; key.penumbra = 0.65; hemi.intensity = 0.4; rim.intensity = 0.3; }
-    else { key.intensity = 0.12e6; key.decay = 2; key.angle = 0.9; key.penumbra = 1; hemi.intensity = 0.2; rim.intensity = 0.15; }
+    else { key.intensity = 0; key.decay = 2; key.angle = 0.9; key.penumbra = 1; hemi.intensity = 0.2; rim.intensity = 0.15; } // a display: lit from within, the glass only reflects the room
     D.R3.tools3d = !disp;
     layout();
     const k = v + '|' + (sceneKey || '');

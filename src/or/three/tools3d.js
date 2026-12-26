@@ -20,8 +20,8 @@ export function createTools({ env, tex = 128 }) {
   const tipOff = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.12, 0.5, 0.2) });
 
   const cyl = (r, len, y0, seg = 16) => { const g = new THREE.CylinderGeometry(r, r, len, seg, 1); g.translate(0, y0 + len / 2, 0); return g; };
-  const shaftGeo = cyl(3.3, 320, 20);
-  const collarGeo = cyl(4.4, 6, 20);
+  const shaftGeo = cyl(4.4, 320, 20);
+  const collarGeo = cyl(5.6, 7, 20);
   const jawGeo = (len, w) => { const g = new THREE.BoxGeometry(w, len, w * 0.9); g.translate(0, -len / 2 + 2, 0); return g; };
   const jawG = jawGeo(22, 2.6), jawC = jawGeo(24, 2.2);
   const needleGeo = new THREE.TorusGeometry(12, 1.05, 8, 28, Math.PI * 0.9);
