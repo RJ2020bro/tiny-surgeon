@@ -27,7 +27,7 @@ jobs:
           npx playwright install --with-deps chromium
           npm run playtest
       - name: Graphics check (each quality tier compiles its shaders and draws)
-        run: GFX_PRINT=1 node scripts/gfxcheck.cjs
+        run: node scripts/gfxcheck.cjs
       - name: Keep the graphics screenshots
         if: always()
         uses: actions/upload-artifact@v4
