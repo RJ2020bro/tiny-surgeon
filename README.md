@@ -44,20 +44,42 @@ The look comes from the cath lab: grey X-ray film, near-black glass, one amber s
 
 Music is Bach's Goldberg Variations played by pianist Kimiko Ishizaka (The Open Goldberg Variations, released CC0): the Aria on the menu and a different fast variation for each stage, precise and driving like the job. See CREDITS.md. Tracks load only when a stage starts. A small heartbeat-locked sequencer takes over if a file can't load.
 
-## Performance
+## Graphics and performance
 
-three.js r170. Phones get a light path: Phong materials, no post-processing or shadows, low-poly blood cells, all robots in one instanced draw call, render scale 1.25x, shaders compiled during loading, physics at a fixed 60 Hz separate from drawing. Resolution only steps down if the frame rate really drops (it ignores the 30 fps cap of iPhone Low Power Mode). Settings > Show frame rate shows the real number.
+three.js r170, no other libraries and no downloaded art: every texture is generated in the browser at load.
+
+- **Instancing**: blood cells, platelets, white cells, debris clumps, plaque nodules and the whole robot swarm are each one instanced draw call, placed procedurally.
+- **PBR materials**: the vessel wall has generated colour, normal and roughness/occlusion maps (glossy wet cells, rough creases), a thin wet clearcoat and a tissue sheen; the robots have brushed-metal panels with worn creases. Reflections come from a small in-vessel environment map.
+- **Planar reflection**: valve leaflets are the one flat surface inside a vessel, so the next valve gets a soft, low-resolution mirror in which the swarm's lights show as you close in.
+- **Emissive bloom**: only things that give off light glow (robot lenses, target and pickup rings, sparks), from a half- or quarter-resolution bloom. Glossy robot facets and wet tissue would throw glints over the bloom threshold, so while bloom is on every lit surface is capped under it (`scripts/gfxcheck.cjs` checks that, with the emitters hidden, bloom changes next to nothing).
+- **Colour grade**: ACES tone mapping, then a gentle grade (cool shadows, warm highlights, slightly lower saturation, a little contrast, vignette, dither against banding). The grade is the last pass and writes the screen directly, sRGB encode included.
+
+Quality tiers, picked from the device (touch and screen size, pixel ratio, CPU cores, memory):
+
+| Tier | Who gets it | What's on |
+| --- | --- | --- |
+| high | desktops, Settings > Graphics > Sharp | everything above, 4x MSAA, up to 2x resolution |
+| medium | phones and tablets | PBR, bloom at quarter resolution, grade, low-res valve reflection, up to 1.25x (the old phone path's resolution), no MSAA |
+| low | weak devices | the old phone path: Phong materials, one pass, no post-processing, canvas antialiasing, 1.25x |
+| battery | Settings > Graphics > Battery | low with fewer cells, 1x |
+
+With the post chain on, the canvas is created without antialiasing (its samples would never be seen) and the scene is drawn once into a half-float target that bloom works on in place; the grade reads it and draws to the screen. Without float render targets the game falls back to drawing directly.
+
+A governor (`src/quality.js`, unit-tested in `tests/quality.test.mjs`) first learns the display's own frame interval: the median frame time in the first seconds after loading, refreshed on the title screen. A steady cap (30 fps in iPhone Low Power Mode, 90/120 Hz screens) is normal, not slow. During play, if the smoothed frame time stays over 1.25x that interval (never stricter than 60 fps) for 2 s, it drops one step: valve reflection (only when a valve is in range, since that's the only time it costs anything), then bloom, then resolution to 0.85x, then the whole post chain, then resolution to 0.72x. Single long frames don't count, and play starts with a few seconds of grace. Steps come back one at a time after a long run of frames at the display's rate, never above the starting tier, and a step that has to go twice stays off for the session. Where it settled is kept for the session, so a reload starts there. On Auto it can drop every step; on Sharp it only lowers resolution. Physics runs at a fixed 60 Hz separate from drawing, and shaders are compiled during loading. Settings > Show frame rate shows the real number.
+
+Force a tier with `?quality=low`, `?quality=medium` or `?quality=high` (this turns the governor off).
 
 ## Build
 
 ```
 npm install
 npm run build                 # bundles src/ into game.js
-npm test                      # stage data checks: every obstacle fits, Deep dive legs are fair and repeatable
+npm test                      # stage data checks (every obstacle fits, Deep dive legs are fair and repeatable) and the quality governor
 npm run playtest              # bot plays all five stages in Chromium (serves the repo itself; needs Playwright)
+node scripts/gfxcheck.cjs     # each quality tier compiles and draws a valve and an open vessel; the valve reflection shows; bloom only picks up emitters; screenshots in gfx-shots/
 ```
 
-CI runs all three on every push to main and every pull request, and fails if the committed game.js doesn't match src/.
+CI runs all four on every push to main and every pull request, and fails if the committed game.js doesn't match src/.
 
 GitHub Pages serves `index.html` + `game.js` from the `main` branch root.
 

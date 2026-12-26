@@ -1,9 +1,11 @@
 // Tiny Surgeon — guide a swarm of origami microrobots through blood vessels, change formation to get past
 // obstacles, and deliver the payload. MIT License. See LICENSE.
 import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices, mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STAGES, makeLeg } from './stages.js';
-import { makeCellNormalMap } from './textures.js';
+import { makeCellNormalMap, makeMetalMaps, METAL_ROUGH_BASE } from './textures.js';
+import { pickTier, makeGovernor, sessionStore } from './quality.js';
+import { createPost, createValveMirror, floatTargetsSupported } from './gfx.js';
 import { FINISHES, kreslingShellGeometry } from './robot.js';
 import { Audio } from './audio.js';
 import { Save } from './save.js';
@@ -18,28 +20,31 @@ const BOT_R = 0.075;
 const MAX_BOTS = 9;
 
 // ---------- quality ----------
-// Phones get Blinn-Phong materials, no light shaft or plasma motes, fewer blood cells and 1.25x resolution.
-// That is the whole phone path: one forward pass, no post-processing, no shadows, nothing rebuilt during play.
+// Three tiers (see quality.js). high: PBR with clearcoat and sheen, bloom, colour grade, valve reflections, 2x.
+// medium (phones): PBR, quarter-resolution bloom, colour grade, low-res valve reflections, 1.25x, no MSAA.
+// low (weak devices): the old phone path, Blinn-Phong, one forward pass, no post-processing, 1.25x (Battery: 1x).
+// Nothing is rebuilt during play; on Auto a frame-time governor sheds effects one at a time (Sharp: resolution only).
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const qs = new URLSearchParams(location.search);
-const TIERS = {
-  high:    { dpr: 2,    cells: 360, motes: 300, radial: 56, beam: true,  lite: false },
-  phone:   { dpr: 1.25, cells: 110, motes: 0,   radial: 40, beam: false, lite: true },
-  battery: { dpr: 1.0,  cells: 50,  motes: 0,   radial: 32, beam: false, lite: true },
-};
-const gfxPref = qs.get('gfx') || Save.settings.gfx || 'auto';
-const tierName = gfxPref === 'high' ? 'high' : gfxPref === 'battery' ? 'battery' : gfxPref === 'phone' ? 'phone' : (isTouch ? 'phone' : 'high');
-const TIER = TIERS[tierName];
+const PICK = pickTier(qs, Save.settings.gfx, isTouch);
+const TIER = PICK.tier;
 const LITE = TIER.lite;
-function mat(opts, spec = 0x3a2420, shin = 40) {
-  if (!LITE) return new THREE.MeshStandardMaterial(opts);
-  const o = { ...opts }; for (const k of ['roughness', 'metalness', 'envMapIntensity']) delete o[k];
+// low: Phong. medium: Standard. high: Physical where a material asks for extra layers (phys), else Standard.
+const PBR_ONLY = ['roughness', 'metalness', 'envMapIntensity', 'envMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'aoMapIntensity'];
+function mat(opts, spec = 0x3a2420, shin = 40, phys = null) {
+  if (!LITE) return phys && TIER.phys ? new THREE.MeshPhysicalMaterial({ ...opts, ...phys }) : new THREE.MeshStandardMaterial(opts);
+  const o = { ...opts }; for (const k of PBR_ONLY) delete o[k];
   return new THREE.MeshPhongMaterial({ ...o, specular: spec, shininess: shin });
 }
 
 // ---------- renderer ----------
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
+// The post chain, the valve mirror and PMREM render into half-float targets; without float colour buffers the game
+// draws directly (PBR materials stay, without environment reflections). The canvas gets MSAA only on the direct
+// path: with the post chain on, the scene is drawn into the HDR target and the canvas's own samples are never seen.
+const FLOAT_RT = floatTargetsSupported();
+if (!FLOAT_RT) Object.assign(TIER, { post: false, refl: 0, msaa: 0 });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !TIER.post, powerPreference: 'high-performance', stencil: false });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.35;
@@ -55,6 +60,29 @@ scene.add(headlight, headlight.target);
 const fill = new THREE.PointLight(0xffb89a, 2.6, 0, 1.3);
 scene.add(fill);
 
+// Environment for reflections: a tiny procedural "inside of a vessel" (dark red ring, hot spot ahead), prefiltered
+// once with PMREM. A RoomEnvironment would put a grey studio into every glint, so this stays in-world.
+const envScene = new THREE.Scene();
+envScene.add(new THREE.Mesh(new THREE.SphereGeometry(5, 24, 12), new THREE.ShaderMaterial({ side: THREE.BackSide,
+  vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader: `varying vec3 vD; void main(){ float ring = exp(-pow(vD.z*2.2,2.0)); vec3 c = mix(vec3(0.05,0.004,0.003), vec3(0.75,0.12,0.08), ring) + vec3(2.2,1.8,1.5) * pow(max(0.0, vD.z), 24.0); gl_FragColor = vec4(c, 1.0); }` })));
+const envTex = FLOAT_RT ? new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture : null;
+
+// ---------- glint cap: bloom is for things that give off light ----------
+// Under the headlight, glossy robot facets throw glints tens of times over the bloom threshold, and wet tissue,
+// clearcoat and the Phong pickup shells can cross it too; any of them would flare. While bloom is on, every lit
+// surface's outgoing light is capped under the threshold (BLOOM_THRESHOLD in gfx.js). ACES maps both to near
+// white, so the glint itself barely changes; only emitters (lenses, rings, sparks) reach the bloom.
+const glintCap = { value: 1e4 };
+const GLINT_CAP = 'outgoingLight *= min(1.0, uGlintCap / max(luminance(outgoingLight), 1e-4));\n#include <opaque_fragment>';
+function capGlints(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uGlintCap = glintCap;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlintCap;').replace('#include <opaque_fragment>', GLINT_CAP);
+  };
+  return m;
+}
+
 // ---------- tissue shading: wrap-lit subsurface glow, heartbeat swell, collapsing wall ----------
 const MAXC = 4;
 const uniformsShared = {
@@ -63,7 +91,7 @@ const uniformsShared = {
 };
 function tissue(m, wall = false) {
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniformsShared);
+    Object.assign(sh.uniforms, uniformsShared); sh.uniforms.uGlintCap = glintCap;
     if (wall) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>\nuniform float uPulse, uR; uniform vec3 uCol[${MAXC}]; attribute float sArc;`)
@@ -73,7 +101,8 @@ function tissue(m, wall = false) {
           transformed += normal * (cz * uR - uPulse * 0.04);`);
     }
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform vec3 uWrap;`)
+      .replace('#include <common>', `#include <common>\nuniform vec3 uWrap; uniform float uGlintCap;`)
+      .replace('#include <opaque_fragment>', GLINT_CAP)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if NUM_SPOT_LIGHTS > 0
         {
@@ -88,8 +117,8 @@ function tissue(m, wall = false) {
   };
   return m;
 }
-const cellTex = makeCellNormalMap(LITE ? 256 : 512);
-for (const t of [cellTex.normal, cellTex.color]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; }
+const cellTex = makeCellNormalMap(TIER.tex, !LITE);
+for (const t of [cellTex.normal, cellTex.color, cellTex.orm]) if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; }
 cellTex.color.colorSpace = THREE.SRGBColorSpace;
 
 // ---------- vessel path: frames with a fixed "up", so the camera never rolls and steering stays screen-true ----------
@@ -139,7 +168,12 @@ function plaqueAt(s, th) {
 function collapseAt(s) { let z = 0; for (const o of obs) if (o.t === 'collapse') { const u = (s - o.s) / o.len; z = Math.max(z, o.amt * smooth(0, 0.25, u) * smooth(1, 0.75, u)); } return z; }
 const wallR = (s, th) => R0(s) * stenAt(s) * (1 - plaqueAt(s, th)) - collapseAt(s) * R0(s);
 
-const wallMat = tissue(mat({ color: 0xffffff, vertexColors: true, map: cellTex.color, normalMap: cellTex.normal, normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.45, side: THREE.FrontSide }, 0x4a2a24, 70), true);
+// Vessel wall: endothelium colour + normal maps, and on PBR tiers an ORM map (wet glossy cells, rough shadowed
+// creases) lit by the in-vessel environment; high adds a thin wet clearcoat over the bumps. Everything inside a tube
+// is seen at a grazing angle, where Fresnel boosts reflections, so the coat and the environment are kept weak.
+const wallMat = tissue(mat({ color: 0xffffff, vertexColors: true, map: cellTex.color, normalMap: cellTex.normal, normalScale: new THREE.Vector2(0.45, 0.45), roughness: LITE ? 0.45 : 0.85,
+  roughnessMap: cellTex.orm, aoMap: cellTex.orm, aoMapIntensity: 0.8, metalness: 0, envMap: envTex, envMapIntensity: 0.18, side: THREE.FrontSide }, 0x4a2a24, 70,
+  { clearcoat: 0.14, clearcoatRoughness: 0.38 }), true);
 function buildVessel() {
   if (vessel) { world.remove(vessel); vessel.geometry.dispose(); }
   const radial = TIER.radial, M = path.M, n = (M + 1) * (radial + 1);
@@ -180,7 +214,7 @@ function rbcGeometry() {
   for (let i = n; i >= 0; i--) { const x = Math.sin((i / n) * Math.PI / 2); pts.push(new THREE.Vector2(Math.max(x, 1e-4), -zf(x))); }
   const g = new THREE.LatheGeometry(pts, LITE ? 12 : 18); g.rotateX(Math.PI / 2); g.computeVertexNormals(); return g;
 }
-const rbcMat = tissue(mat({ color: 0x9a0e0a, roughness: 0.42 }, 0x3a1612, 36));
+const rbcMat = tissue(mat({ color: 0x9a0e0a, roughness: 0.42, envMap: envTex, envMapIntensity: 0.25 }, 0x3a1612, 36, { sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xff6a5a) }));
 const rbc = new THREE.InstancedMesh(rbcGeometry(), rbcMat, TIER.cells);
 rbc.frustumCulled = false; world.add(rbc);
 let cells = [];
@@ -201,16 +235,37 @@ function updateCells(dt) {
   rbc.instanceMatrix.needsUpdate = true;
 }
 
+// ---------- platelets (PBR tiers): small pale discs tumbling with the cells, one instanced draw ----------
+const PLT = TIER.platelets;
+const pltGeo = new THREE.IcosahedronGeometry(1, 1); pltGeo.scale(1, 0.32, 1);
+const pltMat = tissue(mat({ color: 0xe9c9a0, roughness: 0.5, emissive: 0x1a0c04 }, 0x403020, 30));
+const platelets = new THREE.InstancedMesh(pltGeo, pltMat, Math.max(1, PLT)); platelets.frustumCulled = false; platelets.visible = PLT > 0; platelets.count = PLT; world.add(platelets);
+let plts = [];
+function resetPlatelets() { plts = []; for (let i = 0; i < PLT; i++) { const c = newCell(state.s - 2 + Math.random() * 20); c.sc = 0.014 + Math.random() * 0.008; c.spin *= 2; plts.push(c); } }
+function updatePlatelets(dt) {
+  if (!PLT) return;
+  for (let i = 0; i < PLT; i++) {
+    const c = plts[i];
+    c.s -= (0.6 + 1.4 * state.pulse) * (1 - c.rr * c.rr) * dt; c.ang += c.spin * dt;
+    if (c.s < state.s - 2.5 || c.s > state.s + 20) { const sc = c.sc; Object.assign(c, newCell(c.s < state.s ? state.s + 16 + Math.random() * 4 : state.s - 2 + Math.random())); c.sc = sc; }
+    const r = c.rr * (wallR(c.s, c.th) - 0.04);
+    toWorld(c.s, Math.cos(c.th) * r, Math.sin(c.th) * r, _v, _bf);
+    _q.setFromAxisAngle(c.ax, c.ang); _sv.setScalar(c.sc * smooth(0.12, 0.35, _v.distanceTo(camera.position)));
+    _m.compose(_v, _q, _sv); platelets.setMatrixAt(i, _m);
+  }
+  platelets.instanceMatrix.needsUpdate = true;
+}
+
 // ---------- plasma motes + light shaft (desktop only) ----------
 const MOTES = TIER.motes;
 const moteGeo = new THREE.BufferGeometry(), moteData = new Float32Array(Math.max(1, MOTES) * 3);
 moteGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(1, MOTES) * 3), 3));
 const moteMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  uniforms: { uLightPos: { value: new THREE.Vector3() }, uLightDir: { value: new THREE.Vector3() }, uSize: { value: 1 } },
-  vertexShader: `uniform vec3 uLightPos, uLightDir; uniform float uSize; varying float vI;
+  uniforms: { uLightPos: { value: new THREE.Vector3() }, uLightDir: { value: new THREE.Vector3() }, uSize: { value: 1 }, uGain: { value: 1 } },
+  vertexShader: `uniform vec3 uLightPos, uLightDir; uniform float uSize, uGain; varying float vI;
     void main(){ vec3 d = position - uLightPos; float t = dot(d, uLightDir); float r = length(d - uLightDir * t);
-      vI = smoothstep(t*0.75+0.05, t*0.3, r) * step(0.0, t) * exp(-t*0.35);
+      vI = smoothstep(t*0.75+0.05, t*0.3, r) * step(0.0, t) * exp(-t*0.35) * uGain;
       vec4 mv = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mv; gl_PointSize = uSize * 9.0 / -mv.z; }`,
   fragmentShader: `varying float vI; void main(){ float a = smoothstep(0.5,0.0,length(gl_PointCoord-0.5)); gl_FragColor = vec4(vec3(1.0,0.62,0.48) * vI * a * 0.55, 1.0); }`,
 });
@@ -227,29 +282,45 @@ function updateMotes(dt) {
   moteGeo.attributes.position.needsUpdate = true;
 }
 const beamGeo = new THREE.ConeGeometry(0.75, 3.2, 24, 1, true); beamGeo.translate(0, -1.6, 0); beamGeo.rotateX(-Math.PI / 2);
+// Motes and the light shaft add straight into the display image on the direct path; through the HDR post chain
+// (ACES + sRGB) the same values would read ~5x brighter, so uGain scales them down there.
 const beam = new THREE.Mesh(beamGeo, new THREE.ShaderMaterial({
+  uniforms: { uGain: { value: 1 } },
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   vertexShader: `varying float vZ; varying vec3 vN, vV; void main(){ vZ = position.z / 3.2; vec4 mv = modelViewMatrix*vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
-  fragmentShader: `varying float vZ; varying vec3 vN, vV; void main(){ float a = pow(abs(dot(vN, vV)), 2.0) * (1.0 - vZ) * (1.0 - vZ) * smoothstep(0.0, 0.08, vZ); gl_FragColor = vec4(vec3(1.0, 0.55, 0.42) * a * 0.1, 1.0); }`,
+  fragmentShader: `uniform float uGain; varying float vZ; varying vec3 vN, vV; void main(){ float a = pow(abs(dot(vN, vV)), 2.0) * (1.0 - vZ) * (1.0 - vZ) * smoothstep(0.0, 0.08, vZ); gl_FragColor = vec4(vec3(1.0, 0.55, 0.42) * a * 0.1 * uGain, 1.0); }`,
 }));
 beam.visible = TIER.beam; world.add(beam);
 
 // ---------- swarm (one instanced draw for every robot) ----------
-const envScene = new THREE.Scene();
-envScene.add(new THREE.Mesh(new THREE.SphereGeometry(5, 24, 12), new THREE.ShaderMaterial({ side: THREE.BackSide,
-  vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-  fragmentShader: `varying vec3 vD; void main(){ float ring = exp(-pow(vD.z*2.2,2.0)); vec3 c = mix(vec3(0.05,0.004,0.003), vec3(0.75,0.12,0.08), ring) + vec3(2.2,1.8,1.5) * pow(max(0.0, vD.z), 24.0); gl_FragColor = vec4(c, 1.0); }` })));
-const envTex = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture;
 const SHELL = kreslingShellGeometry(0.07, 0.15);
+// Robot shells: brushed metal panels with worn creases (procedural normal + ORM maps) on PBR tiers; high adds a
+// clearcoat and the finish's thin-film iridescence. Low keeps the old Phong shell.
+const metal = LITE ? null : makeMetalMaps(128);
 const botMat = LITE
   ? new THREE.MeshPhongMaterial({ color: 0x8a786c, vertexColors: true, emissive: 0x1c1510, specular: 0xffffff, shininess: 90, envMap: envTex, reflectivity: 0.35, flatShading: true, side: THREE.DoubleSide })
-  : new THREE.MeshStandardMaterial({ color: 0x8a786c, vertexColors: true, emissive: 0x140f0c, metalness: 0.8, roughness: 0.28, envMap: envTex, envMapIntensity: 1.3, flatShading: true, side: THREE.DoubleSide });
+  : new (TIER.phys ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({ color: 0x8a786c, vertexColors: true, emissive: 0x140f0c, metalness: 0.8, roughness: 0.28 / METAL_ROUGH_BASE,
+    normalMap: metal.normal, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: metal.orm, metalnessMap: metal.orm, aoMap: metal.orm, aoMapIntensity: 0.6,
+    envMap: envTex, envMapIntensity: 1.3, flatShading: true, side: THREE.DoubleSide,
+    ...(TIER.phys ? { clearcoat: 0.35, clearcoatRoughness: 0.18, iridescence: 0.5, iridescenceIOR: 1.6, iridescenceThicknessRange: [200, 420] } : {}) });
+if (!LITE) capGlints(botMat);
 const bots = new THREE.InstancedMesh(SHELL.shell, botMat, MAX_BOTS + 8); bots.frustumCulled = false; world.add(bots);
-const lensGeo = new THREE.CircleGeometry(0.03, 14); lensGeo.translate(0, 0, SHELL.half + 0.003);
-const lenses = new THREE.InstancedMesh(lensGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 3.6, 3.1) }), MAX_BOTS + 8); lenses.frustumCulled = false; world.add(lenses);
-function setFinish(id) { const f = FINISHES.find((x) => x.id === id) || FINISHES[0]; botMat.color.setHex(f.color); if (!LITE) { botMat.metalness = f.metal; botMat.roughness = f.rough; } }
+let lensGeo = new THREE.CircleGeometry(0.03, 14); lensGeo.translate(0, 0, SHELL.half + 0.003);
+if (!LITE) {
+  // PBR tiers: a small warm status light at the back of each robot (the side the camera sees), in the same draw as
+  // the front lenses, so the swarm carries a faint glow under bloom
+  const tail = new THREE.CircleGeometry(0.009, 10); tail.rotateY(Math.PI); tail.translate(0, 0, -SHELL.half - 0.004);
+  const tint = (g, r, gg, b) => { const c = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < c.length; i += 3) { c[i] = r; c[i + 1] = gg; c[i + 2] = b; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
+  lensGeo = mergeGeometries([tint(lensGeo, 1, 1, 1), tint(tail, 0.56, 0.4, 0.25)]);
+}
+const lenses = new THREE.InstancedMesh(lensGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(4.0, 3.6, 3.1), vertexColors: !LITE }), MAX_BOTS + 8); lenses.frustumCulled = false; world.add(lenses);
+function setFinish(id) {
+  const f = FINISHES.find((x) => x.id === id) || FINISHES[0]; botMat.color.setHex(f.color);
+  if (!LITE) { botMat.metalness = f.metal; botMat.roughness = Math.min(1, f.rough / METAL_ROUGH_BASE); if (TIER.phys) botMat.iridescence = f.irid * 0.6; }
+}
 setFinish(Save.data.finish);
 const pickMat = new THREE.MeshPhongMaterial({ color: 0xf2b84a, emissive: 0x6a4008, specular: 0xffffff, shininess: 80, flatShading: true, side: THREE.DoubleSide });
+if (TIER.post) capGlints(pickMat);
 const pickMesh = new THREE.InstancedMesh(SHELL.shell, pickMat, 8); pickMesh.frustumCulled = false; world.add(pickMesh);
 
 // formations: offsets in the cross-section (x, y) and along the vessel (dz)
@@ -267,30 +338,76 @@ const formExtent = (form) => (form === 'stream' ? 0 : form === 'scaffold' ? S.R 
 const wbcGeo = (() => { const g = mergeVertices(new THREE.IcosahedronGeometry(1, LITE ? 3 : 4)); const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); const n = 0.06 * Math.sin(_v.x * 13) * Math.sin(_v.y * 11) * Math.sin(_v.z * 12) + 0.04 * Math.sin(_v.x * 29 + _v.z * 23); _v.multiplyScalar(1 + n); p.setXYZ(i, _v.x, _v.y, _v.z); }
   g.computeVertexNormals(); return g; })();
-const wbcMat = tissue(mat({ color: 0xe8c8bc, roughness: 0.5 }, 0x403030, 30));
+const wbcMat = tissue(mat({ color: 0xe8c8bc, roughness: 0.5, envMap: envTex, envMapIntensity: 0.25 }, 0x403030, 30, { sheen: 0.35, sheenRoughness: 0.6, sheenColor: new THREE.Color(0xfff0e8) }));
 const debrisGeo = (() => { const g = mergeVertices(new THREE.IcosahedronGeometry(1, 2)); const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); _v.multiplyScalar(1 + 0.25 * Math.sin(_v.x * 5.1) * Math.sin(_v.y * 4.3 + 1) * Math.sin(_v.z * 6.7 + 2)); p.setXYZ(i, _v.x, _v.y, _v.z); }
   g.computeVertexNormals(); return g; })();
-const debrisMat = tissue(mat({ color: 0x7a1210, emissive: 0x220302, roughness: 0.5 }, 0x6a3a34, 60));
-const valveMat = tissue(mat({ color: 0xd88070, roughness: 0.5, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false }, 0x50302a, 50));
+const debrisMat = tissue(mat({ color: 0x7a1210, emissive: 0x220302, roughness: 0.5, envMap: envTex, envMapIntensity: 0.3 }, 0x6a3a34, 60, { clearcoat: 0.5, clearcoatRoughness: 0.25 }));
+const valveMat = tissue(mat({ color: 0xd88070, roughness: 0.5, envMap: envTex, envMapIntensity: 0.18, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false }, 0x50302a, 50, { sheen: 0.2, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffc0b0) }));
 const ringTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
   x.strokeStyle = '#fff'; x.lineWidth = 7; x.shadowColor = '#fff'; x.shadowBlur = 10; x.beginPath(); x.arc(64, 64, 46, 0, TAU); x.stroke();
   x.lineWidth = 3; x.globalAlpha = 0.5; x.beginPath(); x.arc(64, 64, 56, 0, TAU); x.stroke(); return new THREE.CanvasTexture(c); })();
 const ringMat = new THREE.SpriteMaterial({ map: ringTex, color: 0xf2b84a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9 });
 const goalMat = new THREE.SpriteMaterial({ map: ringTex, color: 0x7affd8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.95 });
 const obsGroup = new THREE.Group(); world.add(obsGroup);
+// White cells, debris clumps and plaque nodules are instanced: one draw call each, whatever the stage holds.
+// Each white cell / debris clump keeps a small transform (o.mesh, never added to the scene) that is animated as
+// before and copied into its instance slot every frame.
+function instanced(geo, material, n) { const m = new THREE.InstancedMesh(geo, material, n); m.frustumCulled = false; m.count = 0; world.add(m); return m; }
+function grow(inst, n) {
+  if (n <= inst.instanceMatrix.count) return inst;
+  const m = instanced(inst.geometry, inst.material, Math.ceil(n * 1.5)); world.remove(inst); inst.dispose(); return m;
+}
+const noduleGeo = (() => { const g = mergeVertices(new THREE.IcosahedronGeometry(1, 1)); const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); _v.multiplyScalar(1 + 0.18 * Math.sin(_v.x * 7.3 + 1) * Math.sin(_v.y * 6.1) * Math.sin(_v.z * 5.7 + 2)); p.setXYZ(i, _v.x, _v.y, _v.z); }
+  g.computeVertexNormals(); return g; })();
+const noduleMat = tissue(mat({ color: 0xe8d29c, roughness: 0.62, envMap: envTex, envMapIntensity: 0.3 }, 0x504030, 40));
+let wbcInst = instanced(wbcGeo, wbcMat, 24), debrisInst = instanced(debrisGeo, debrisMat, 48), noduleInst = instanced(noduleGeo, noduleMat, TIER.nodules ? 128 : 1);
+noduleInst.visible = TIER.nodules > 0;
+const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
+// Plaque nodules sit in the wall, not on it: each is flattened along the wall's local normal and sunk so its outer
+// face stays NODULE_SINK past the resting wall. The heartbeat swell pushes the wall out by up to 0.028 on heart
+// stages (uPulse * 0.04 in tissue()), and the wall mesh's facets add a few mm, so a nodule never floats free.
+const NODULE_SINK = 0.04;
+function buildNodules() {
+  if (!TIER.nodules) return;
+  let n = 0, seed = 97;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const plaques = obs.filter((o) => o.t === 'plaque');
+  noduleInst = grow(noduleInst, plaques.length * TIER.nodules + 1);
+  const f = mkFrame(), nrm = new THREE.Vector3(), rad = new THREE.Vector3(), tan = new THREE.Vector3(), spin = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+  for (const o of plaques) for (let k = 0; k < TIER.nodules; k++) {
+    const s = o.s + (rnd() - 0.5) * 2.2 * o.w, th = o.a + (rnd() - 0.5) * 1.3, pl = plaqueAt(s, th);
+    if (pl < o.h * 0.25) continue;
+    const size = (0.036 + rnd() * 0.034) * (0.7 + 0.6 * Math.min(1, pl / o.h)), hy = size * (0.75 + rnd() * 0.2);
+    // outward wall normal from the radius field: radial, tilted by the plaque's slope along s and around the vessel
+    const R = wallR(s, th), dRs = (wallR(s + 0.02, th) - wallR(s - 0.02, th)) / 0.04, dRt = (wallR(s, th + 0.01) - wallR(s, th - 0.01)) / 0.02;
+    frameAt(s, f);
+    rad.copy(f.r).multiplyScalar(Math.cos(th)).addScaledVector(f.n, Math.sin(th));
+    tan.copy(f.r).multiplyScalar(-Math.sin(th)).addScaledVector(f.n, Math.cos(th));
+    nrm.copy(rad).addScaledVector(f.t, -dRs).addScaledVector(tan, -dRt / R).normalize();
+    _v.copy(f.p).addScaledVector(rad, R).addScaledVector(nrm, NODULE_SINK - 0.82 * hy); // the geometry's bumps reach in to 0.82 of its radius
+    _q.setFromUnitVectors(Y, nrm).multiply(spin.setFromAxisAngle(Y, rnd() * TAU));
+    _m.compose(_v, _q, _sv.set(size, hy, size * (0.8 + rnd() * 0.4))); noduleInst.setMatrixAt(n++, _m);
+  }
+  noduleInst.count = n; noduleInst.instanceMatrix.needsUpdate = true;
+}
 const _o = mkFrame();
 function placeAt(obj, s, x, y) { frameAt(s, _o); obj.position.copy(_o.p).addScaledVector(_o.r, x).addScaledVector(_o.n, y); _m.makeBasis(_o.r, _o.n, _o.t); obj.quaternion.setFromRotationMatrix(_m); }
 let goalSprite = null, goalBlob = null;
 function buildObstacles() {
   for (const c of [...obsGroup.children]) { obsGroup.remove(c); if (c.geometry && c.userData.own) c.geometry.dispose(); }
   goalSprite = goalBlob = null;
+  let nw = 0, nd = 0;
+  for (const o of obs) { if (o.t === 'wbc') nw++; else if (o.t === 'debris') nd += 5; }
+  wbcInst = grow(wbcInst, nw); debrisInst = grow(debrisInst, nd);
+  wbcInst.count = nw; debrisInst.count = nd; nw = 0; nd = 0;
   for (const o of obs) {
-    if (o.t === 'wbc') { const m = new THREE.Mesh(wbcGeo, wbcMat); m.scale.setScalar(o.r); placeAt(m, o.s, o.x, o.y); obsGroup.add(m); o.mesh = m; }
+    if (o.t === 'wbc') { const m = new THREE.Object3D(); m.scale.setScalar(o.r); placeAt(m, o.s, o.x, o.y); o.mesh = m; o.slot = nw++; }
     else if (o.t === 'debris') {
       const g = new THREE.Group(); placeAt(g, o.s, o.x, o.y);
-      for (let k = 0; k < 5; k++) { const m = new THREE.Mesh(debrisGeo, debrisMat); const a = k * 1.3; m.position.set(Math.cos(a) * o.r * 0.45, Math.sin(a) * o.r * 0.45, (k - 2) * 0.06); m.scale.setScalar(o.r * (k ? 0.42 : 0.6)); g.add(m); }
-      obsGroup.add(g); o.mesh = g;
+      for (let k = 0; k < 5; k++) { const m = new THREE.Object3D(); const a = k * 1.3; m.position.set(Math.cos(a) * o.r * 0.45, Math.sin(a) * o.r * 0.45, (k - 2) * 0.06); m.scale.setScalar(o.r * (k ? 0.42 : 0.6)); g.add(m); }
+      o.mesh = g; o.slot = nd; nd += 5;
     } else if (o.t === 'valve') {
       // membrane with one slit: a disc, minus a rounded slot along angle a, offset o
       const R = S.R * 0.995, sh = new THREE.Shape(); sh.absarc(0, 0, R, 0, TAU, false);
@@ -312,6 +429,17 @@ function buildObstacles() {
     else { const a = Math.atan2(g.y, g.x), rr = S.R * 0.95; goalBlob.scale.setScalar(0.5); placeAt(goalBlob, g.s + 0.9, Math.cos(a) * rr, Math.sin(a) * rr); }
     obsGroup.add(goalBlob);
   }
+  buildNodules();
+  syncObstacleInstances();
+}
+function syncObstacleInstances() {
+  for (const o of obs) {
+    if (!o.mesh || (o.t !== 'wbc' && o.t !== 'debris')) continue;
+    o.mesh.updateMatrixWorld(true);
+    if (o.t === 'wbc') wbcInst.setMatrixAt(o.slot, o.mesh.visible ? o.mesh.matrixWorld : _zero);
+    else o.mesh.children.forEach((c, k) => debrisInst.setMatrixAt(o.slot + k, o.mesh.visible ? c.matrixWorld : _zero));
+  }
+  wbcInst.instanceMatrix.needsUpdate = true; debrisInst.instanceMatrix.needsUpdate = true;
 }
 
 // ---------- sparks ----------
@@ -322,8 +450,13 @@ const dotTex = (() => { const c = document.createElement('canvas'); c.width = c.
 const sparkMat = new THREE.PointsMaterial({ color: 0xffd2b8, size: 0.05, map: dotTex, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
 const sparks = new THREE.Points(sparkGeo, sparkMat); sparks.frustumCulled = false; world.add(sparks);
 let sparkHead = 0, sparksLive = 0;
+let GLOW = 1; // > 1 while bloom is on: targets, pickup rings and sparks are pushed past the bloom threshold
+function setGlow(on) {
+  GLOW = on ? 3.15 : 1;
+  ringMat.color.setHex(0xf2b84a).multiplyScalar(GLOW); goalMat.color.setHex(0x7affd8).multiplyScalar(on ? 2.6 : 1);
+}
 function burst(pos, n = 14, speed = 1.2, color = 0xffd2b8) {
-  sparkMat.color.setHex(color);
+  sparkMat.color.setHex(color).multiplyScalar(GLOW);
   const a = sparkGeo.attributes.position.array;
   for (let k = 0; k < n; k++) { const i = sparkHead++ % SPARKS; a[i * 3] = pos.x; a[i * 3 + 1] = pos.y; a[i * 3 + 2] = pos.z;
     _v.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random()));
@@ -361,7 +494,7 @@ function loadStage(i, attract = false, def = null, keep = 0) {
   makeBots(keep || state.start);
   scene.fog.density = S.fog * MOD.fog;
   uniformsShared.uR.value = S.R;
-  buildVessel(); buildObstacles(); resetCells(); resetMotes();
+  buildVessel(); buildObstacles(); resetCells(); resetPlatelets(); resetMotes();
   rbc.visible = true;
   $('stage-chip').textContent = def ? `Deep dive · leg ${state.deep.leg + 1}` : `${i + 1}/${STAGES.length} · ${S.name}`;
   camInit = false;
@@ -547,6 +680,7 @@ function visuals(dt) {
     const k = clamp((o.s - state.s + 0.9) / 0.7, 0, 1); o.mesh.visible = k > 0.01; o.mesh.scale.setScalar(o.base * k);
     if (o.t === 'wbc') { o.mesh.rotation.x += dt * 0.6; o.mesh.rotation.y += dt * 0.4; } else o.mesh.rotation.z += dt * 0.5;
   }
+  syncObstacleInstances();
   if (goalSprite) goalSprite.material.opacity = 0.7 + 0.25 * Math.sin(state.t * 5);
 
   // light rides just ahead of the swarm
@@ -579,6 +713,8 @@ function visuals(dt) {
   fill.position.copy(camera.position);
 
   if (rbc.visible) updateCells(dt);
+  updatePlatelets(dt);
+  updateMirror();
   updateMotes(dt);
   updateSparks(dt);
   const hq = Math.round(state.hurt * 20) / 20; if (hq !== lastHurt) { lastHurt = hq; vig.style.opacity = String(hq); }
@@ -843,38 +979,88 @@ addEventListener('keyup', (e) => { input.keys[e.code] = false; });
 document.addEventListener('visibilitychange', () => { Audio.pauseMusic(document.hidden); if (document.hidden && state.mode === 'play') togglePause(); });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
-// ---------- resize / loop ----------
+// ---------- post chain (bloom + grade), valve mirror, governor ----------
+const post = TIER.post ? createPost(renderer, scene, camera, TIER) : null;
+// the mirror's own render leaves out what would not read in a soft reflection (and, below high, the blood cells)
+const hideInMirror = () => {
+  const objs = [motes, beam, platelets, aim, aimDot]; if (!TIER.phys) objs.push(rbc);
+  const was = objs.map((o) => o.visible); for (const o of objs) o.visible = false;
+  return () => objs.forEach((o, i) => { o.visible = was[i]; });
+};
+const valveMirror = TIER.refl > 0 ? createValveMirror(renderer, TIER, hideInMirror) : null;
+if (valveMirror) world.add(valveMirror.mirror);
+let valveNear = false; // a valve is in mirror range (the governor only drops the mirror when it is actually drawing)
+function updateMirror() {
+  valveNear = false;
+  if (!valveMirror) return;
+  const m = valveMirror.mirror; let best = null, bd = 1e9;
+  for (const o of obs) if (o.t === 'valve' && o.mesh) { const a = o.s - state.s; if (a > 0.35 && a < 5 && a < bd) { bd = a; best = o; } }
+  valveNear = !!best;
+  if (!(GOV.G.refl && GOV.G.post)) best = null;
+  m.visible = !!best;
+  if (!best) return;
+  if (m.geometry !== best.mesh.geometry) m.geometry = best.mesh.geometry;
+  // same leaflet, flipped to face the camera, a hair in front of the membrane
+  m.position.copy(best.mesh.position); m.quaternion.copy(best.mesh.quaternion); m.scale.set(1, 1, -1);
+  frameAt(best.s, _o); m.position.addScaledVector(_o.t, -0.004);
+  m.material.uniforms.uK.value = 0.32 * smooth(5, 3, bd) * smooth(0.35, 0.9, bd);
+}
 let resScale = 1;
+function applyGfx(G) {
+  if (post) post.bloom.enabled = G.bloom;
+  const hdr = !!post && G.post;
+  setGlow(hdr && G.bloom);
+  glintCap.value = hdr && G.bloom ? 1.1 : 1e4; // under the bloom threshold (BLOOM_THRESHOLD, 1.4), with room for the valve sheen and motes added on top
+  moteMat.uniforms.uGain.value = beam.material.uniforms.uGain.value = hdr ? 0.22 : 1;
+  if (resScale !== G.res) { resScale = G.res; resize(); }
+}
+const GOV = makeGovernor(TIER, applyGfx, { mode: PICK.govern, store: sessionStore() });
+function draw(dt) {
+  if (post && GOV.G.post) { renderer.toneMapping = THREE.NoToneMapping; post.render(dt); } // ACES happens in the grade pass
+  else { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.render(scene, camera); }
+}
+
+// ---------- resize / loop ----------
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(Math.max(0.75, Math.min(devicePixelRatio || 1, TIER.dpr) * resScale));
   renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (post) post.setSize(w, h, renderer.getPixelRatio()); // render targets are freed and reallocated at the new size
+  if (valveMirror) valveMirror.setSize();
 }
 addEventListener('resize', () => { resize(); if (titleOn) renderTitle(); });
 if (document.fonts) document.fonts.ready.then(() => { if (titleOn) renderTitle(); });
 
+// Compile every program the game can draw with while the loading screen is up. Instanced things (cells, platelets,
+// white cells, debris, nodules, robots) are already in the scene, so only the valve, which the first stage lacks,
+// gets a stand-in mesh. The post chain draws into the HDR target; the direct path is compiled too only where the
+// governor may switch the post chain off.
 function precompile() {
-  const stage = new THREE.Group();
-  for (const m of [wallMat, rbcMat, wbcMat, debrisMat, valveMat]) { const o = new THREE.Mesh(wbcGeo, m); o.position.copy(camera.position); stage.add(o); }
-  scene.add(stage); renderer.compile(scene, camera); scene.remove(stage);
+  const stand = new THREE.Mesh(wbcGeo, valveMat); stand.position.copy(camera.position); scene.add(stand);
+  if (post) {
+    if (valveMirror) valveMirror.mirror.visible = true;
+    renderer.setRenderTarget(post.rt); renderer.compile(scene, camera); renderer.setRenderTarget(null);
+    if (valveMirror) valveMirror.mirror.visible = false;
+  }
+  if (!post || GOV.steps.includes('post')) renderer.compile(scene, camera);
+  scene.remove(stand);
 }
 
-// Frame pacing: physics at a fixed 60 Hz; drawing every display frame. Resolution only ever steps DOWN, and only when
-// frames are slow and uneven, so a phone held at 30 fps by Low Power Mode does not keep losing sharpness.
-let last = performance.now(), acc = 0, frames = 0, fpsAcc = 0, fpsNow = 60, slowWin = 0, titleSince = 0;
+// Frame pacing: physics at a fixed 60 Hz; drawing every display frame. The governor (quality.js) learns the display's
+// own frame interval at boot and from the throttled title screen, then, on Auto, sheds or restores one effect at a
+// time when play runs slower than that (on Sharp, only resolution).
+let last = performance.now(), acc = 0, frames = 0, fpsAcc = 0, fpsNow = 60, titleSince = 0, prevIdle = false;
 function loop(now) {
   requestAnimationFrame(loop);
-  let dt = (now - last) / 1000; last = now;
-  if (dt > 0.1) dt = 0.1;
+  const raw = now - last; last = now;
+  const dt = Math.min(raw / 1000, 0.1);
   frames++; fpsAcc += dt;
-  if (fpsAcc > 1) {
-    fpsNow = frames / fpsAcc; frames = 0; fpsAcc = 0;
-    const capped = Math.abs(fpsNow - 30) < 2 || Math.abs(fpsNow - 60) < 2;
-    if (gfxPref === 'auto' && state.mode === 'play' && !document.hidden && !capped && fpsNow < 50 && resScale > 0.7) { if (++slowWin >= 2) { resScale *= 0.85; resize(); slowWin = 0; } } else slowWin = 0;
-  }
+  if (fpsAcc > 1) { fpsNow = frames / fpsAcc; frames = 0; fpsAcc = 0; }
+  GOV.frame(raw, { visible: !document.hidden, active: state.mode === 'play', idle: prevIdle, valveNear });
   Audio.update(state, S);
-  if (titleOn) { if (titleSince++ > 40 && titleSince % 30) return; } else titleSince = 0;
+  prevIdle = false;
+  if (titleOn) { if (titleSince++ > 40 && titleSince % 30) { prevIdle = true; return; } } else titleSince = 0;
   if (state.mode !== 'paused') {
     acc += dt; let n = 0;
     while (acc >= PHYS_DT && n < 6) { snapPrev(); physics(PHYS_DT); acc -= PHYS_DT; n++; }
@@ -882,7 +1068,7 @@ function loop(now) {
     drawInterpolated(dt, acc / PHYS_DT);
     if (state.mode === 'play') updateHUD(dt);
   }
-  renderer.render(scene, camera);
+  draw(dt);
 }
 
 // Render interpolation: physics runs at a fixed 60 Hz, but screens draw at 30 (Low Power Mode), 60, 120 or
@@ -906,7 +1092,7 @@ function drawInterpolated(dt, a) {
 }
 
 // test hooks
-window.__ts = { scene, camera, TIER: () => TIER, startDeep, state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
+window.__ts = { reseed: () => { resetCells(); resetPlatelets(); resetMotes(); }, scene, camera, TIER: () => TIER, gfx: () => ({ tier: TIER.name, auto: PICK.auto, govern: PICK.govern, ...GOV.G, ft: GOV.s.ft, base: GOV.s.base, dropped: GOV.dropped, mirror: !!valveMirror && valveMirror.mirror.visible, k: valveMirror ? valveMirror.mirror.material.uniforms.uK.value : 0 }), mirror: () => valveMirror && valveMirror.mirror, post: () => post, emitters: () => { const e = [lenses, sparks, aim, aimDot]; scene.traverse((o) => { if (o.isSprite) e.push(o); }); return e; }, startDeep, state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
 
 // boot behind the loading screen
 const bootStep = (f, label) => { $('boot-bar').style.animation = 'none'; $('boot-bar').style.transform = `scaleX(${f})`; $('boot-st').textContent = label; return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); };
@@ -917,8 +1103,9 @@ const bootStep = (f, label) => { $('boot-bar').style.animation = 'none'; $('boot
   loadStage(0, true);
   visuals(0.016);
   await bootStep(0.75, 'Warming up shaders');
+  applyGfx(GOV.G);
   precompile();
-  renderer.render(scene, camera);
+  draw(0.016);
   await bootStep(1, 'Ready');
   show('title');
   requestAnimationFrame(loop);

@@ -97,12 +97,13 @@ export function makeKresling(envMap, opts = {}) {
 export function kreslingShellGeometry(R = 0.094, f = 0.15) {
   const n = 6, stories = 4, h = 0.085 - 0.048 * f, tw = 0.52 + 0.42 * f;
   const ring = (i) => { const z = i * h - (stories * h) / 2, out = []; for (let k = 0; k < n; k++) { const a = i * tw + (k / n) * Math.PI * 2; out.push([Math.cos(a) * R, Math.sin(a) * R, z]); } return out; };
-  const pos = [], col = [];
+  const pos = [], col = [], uv = [];
   for (let i = 0; i < stories; i++) {
     const A = ring(i), B = ring(i + 1);
     for (let k = 0; k < n; k++) {
       const a = A[k], b = A[(k + 1) % n], c = B[k], d = B[(k + 1) % n];
       pos.push(...a, ...b, ...c, ...b, ...d, ...c);
+      uv.push(0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1); // each panel pair maps onto one metal tile (see makeMetalMaps)
       for (let q = 0; q < 3; q++) col.push(1, 1, 1); for (let q = 0; q < 3; q++) col.push(0.62, 0.62, 0.62);
     }
   }
@@ -110,6 +111,7 @@ export function kreslingShellGeometry(R = 0.094, f = 0.15) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return { shell: g, half: (stories * h) / 2 };
 }
