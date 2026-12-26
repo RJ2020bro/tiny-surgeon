@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { mergeVertices, mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STAGES, makeLeg } from './stages.js';
 import { makeCellNormalMap, makeMetalMaps, METAL_ROUGH_BASE } from './textures.js';
-import { pickTier, createPost, createValveMirror, makeGovernor } from './gfx.js';
+import { pickTier, makeGovernor, sessionStore } from './quality.js';
+import { createPost, createValveMirror, floatTargetsSupported } from './gfx.js';
 import { FINISHES, kreslingShellGeometry } from './robot.js';
 import { Audio } from './audio.js';
 import { Save } from './save.js';
@@ -19,10 +20,10 @@ const BOT_R = 0.075;
 const MAX_BOTS = 9;
 
 // ---------- quality ----------
-// Three tiers (see gfx.js). high: PBR with clearcoat and sheen, bloom, colour grade, valve reflections, 2x.
-// medium (phones): PBR, quarter-resolution bloom, colour grade, low-res valve reflections, 1.5x.
-// low (weak devices, Battery): the old phone path, Blinn-Phong, one forward pass, no post-processing, 1x.
-// Nothing is rebuilt during play; on Auto a frame-time governor sheds effects one at a time.
+// Three tiers (see quality.js). high: PBR with clearcoat and sheen, bloom, colour grade, valve reflections, 2x.
+// medium (phones): PBR, quarter-resolution bloom, colour grade, low-res valve reflections, 1.25x, no MSAA.
+// low (weak devices): the old phone path, Blinn-Phong, one forward pass, no post-processing, 1.25x (Battery: 1x).
+// Nothing is rebuilt during play; on Auto a frame-time governor sheds effects one at a time (Sharp: resolution only).
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const qs = new URLSearchParams(location.search);
 const PICK = pickTier(qs, Save.settings.gfx, isTouch);
@@ -38,14 +39,15 @@ function mat(opts, spec = 0x3a2420, shin = 40, phys = null) {
 
 // ---------- renderer ----------
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
+// The post chain, the valve mirror and PMREM render into half-float targets; without float colour buffers the game
+// draws directly (PBR materials stay, without environment reflections). The canvas gets MSAA only on the direct
+// path: with the post chain on, the scene is drawn into the HDR target and the canvas's own samples are never seen.
+const FLOAT_RT = floatTargetsSupported();
+if (!FLOAT_RT) Object.assign(TIER, { post: false, refl: 0, msaa: 0 });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !TIER.post, powerPreference: 'high-performance', stencil: false });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.35;
-// the post chain and the valve mirror render into half-float targets; without float colour buffers they fall back
-// to the direct path (PBR materials stay)
-if (TIER.post && !(renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))))
-  Object.assign(TIER, { post: false, refl: 0, msaa: 0 });
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, 0.03, 30);
 scene.fog = new THREE.FogExp2(0x1a0302, 0.08);
@@ -64,7 +66,7 @@ const envScene = new THREE.Scene();
 envScene.add(new THREE.Mesh(new THREE.SphereGeometry(5, 24, 12), new THREE.ShaderMaterial({ side: THREE.BackSide,
   vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
   fragmentShader: `varying vec3 vD; void main(){ float ring = exp(-pow(vD.z*2.2,2.0)); vec3 c = mix(vec3(0.05,0.004,0.003), vec3(0.75,0.12,0.08), ring) + vec3(2.2,1.8,1.5) * pow(max(0.0, vD.z), 24.0); gl_FragColor = vec4(c, 1.0); }` })));
-const envTex = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture;
+const envTex = FLOAT_RT ? new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.02).texture : null;
 
 // ---------- tissue shading: wrap-lit subsurface glow, heartbeat swell, collapsing wall ----------
 const MAXC = 4;
@@ -285,6 +287,19 @@ const botMat = LITE
     normalMap: metal.normal, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: metal.orm, metalnessMap: metal.orm, aoMap: metal.orm, aoMapIntensity: 0.6,
     envMap: envTex, envMapIntensity: 1.3, flatShading: true, side: THREE.DoubleSide,
     ...(TIER.phys ? { clearcoat: 0.35, clearcoatRoughness: 0.18, iridescence: 0.5, iridescenceIOR: 1.6, iridescenceThicknessRange: [200, 420] } : {}) });
+// Bloom is for things that give off light. Under the headlight, glossy robot facets (and the Phong pickup shells)
+// throw glints tens of times over the bloom threshold, which would flare the whole swarm. While bloom is on, their
+// outgoing light is capped just under the threshold; ACES maps both to near white, so the glint itself barely changes.
+const glintCap = { value: 1e4 };
+function capGlints(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uGlintCap = glintCap;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uGlintCap;')
+      .replace('#include <opaque_fragment>', 'outgoingLight *= min(1.0, uGlintCap / max(luminance(outgoingLight), 1e-4));\n#include <opaque_fragment>');
+  };
+  return m;
+}
+if (!LITE) capGlints(botMat);
 const bots = new THREE.InstancedMesh(SHELL.shell, botMat, MAX_BOTS + 8); bots.frustumCulled = false; world.add(bots);
 let lensGeo = new THREE.CircleGeometry(0.03, 14); lensGeo.translate(0, 0, SHELL.half + 0.003);
 if (!LITE) {
@@ -301,6 +316,7 @@ function setFinish(id) {
 }
 setFinish(Save.data.finish);
 const pickMat = new THREE.MeshPhongMaterial({ color: 0xf2b84a, emissive: 0x6a4008, specular: 0xffffff, shininess: 80, flatShading: true, side: THREE.DoubleSide });
+if (TIER.post) capGlints(pickMat);
 const pickMesh = new THREE.InstancedMesh(SHELL.shell, pickMat, 8); pickMesh.frustumCulled = false; world.add(pickMesh);
 
 // formations: offsets in the cross-section (x, y) and along the vessel (dz)
@@ -345,20 +361,30 @@ const noduleMat = tissue(mat({ color: 0xe8d29c, roughness: 0.62, envMap: envTex,
 let wbcInst = instanced(wbcGeo, wbcMat, 24), debrisInst = instanced(debrisGeo, debrisMat, 48), noduleInst = instanced(noduleGeo, noduleMat, TIER.nodules ? 128 : 1);
 noduleInst.visible = TIER.nodules > 0;
 const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
+// Plaque nodules sit in the wall, not on it: each is flattened along the wall's local normal and sunk so its outer
+// face stays NODULE_SINK past the resting wall. The heartbeat swell pushes the wall out by up to 0.028 on heart
+// stages (uPulse * 0.04 in tissue()), and the wall mesh's facets add a few mm, so a nodule never floats free.
+const NODULE_SINK = 0.04;
 function buildNodules() {
-  // calcified/lipid nodules seeded over each plaque, sitting on (slightly in) the wall so the heartbeat swell keeps them attached
   if (!TIER.nodules) return;
   let n = 0, seed = 97;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const plaques = obs.filter((o) => o.t === 'plaque');
   noduleInst = grow(noduleInst, plaques.length * TIER.nodules + 1);
+  const f = mkFrame(), nrm = new THREE.Vector3(), rad = new THREE.Vector3(), tan = new THREE.Vector3(), spin = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
   for (const o of plaques) for (let k = 0; k < TIER.nodules; k++) {
     const s = o.s + (rnd() - 0.5) * 2.2 * o.w, th = o.a + (rnd() - 0.5) * 1.3, pl = plaqueAt(s, th);
     if (pl < o.h * 0.25) continue;
-    const size = (0.03 + rnd() * 0.035) * (0.6 + 0.8 * Math.min(1, pl / o.h)), r = wallR(s, th) + 0.01;
-    toWorld(s, Math.cos(th) * r, Math.sin(th) * r, _v);
-    _q.setFromAxisAngle(_sv.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), rnd() * TAU);
-    _m.compose(_v, _q, _sv.set(size, size * (0.6 + rnd() * 0.3), size)); noduleInst.setMatrixAt(n++, _m);
+    const size = (0.036 + rnd() * 0.034) * (0.7 + 0.6 * Math.min(1, pl / o.h)), hy = size * (0.75 + rnd() * 0.2);
+    // outward wall normal from the radius field: radial, tilted by the plaque's slope along s and around the vessel
+    const R = wallR(s, th), dRs = (wallR(s + 0.02, th) - wallR(s - 0.02, th)) / 0.04, dRt = (wallR(s, th + 0.01) - wallR(s, th - 0.01)) / 0.02;
+    frameAt(s, f);
+    rad.copy(f.r).multiplyScalar(Math.cos(th)).addScaledVector(f.n, Math.sin(th));
+    tan.copy(f.r).multiplyScalar(-Math.sin(th)).addScaledVector(f.n, Math.cos(th));
+    nrm.copy(rad).addScaledVector(f.t, -dRs).addScaledVector(tan, -dRt / R).normalize();
+    _v.copy(f.p).addScaledVector(rad, R).addScaledVector(nrm, NODULE_SINK - 0.82 * hy); // the geometry's bumps reach in to 0.82 of its radius
+    _q.setFromUnitVectors(Y, nrm).multiply(spin.setFromAxisAngle(Y, rnd() * TAU));
+    _m.compose(_v, _q, _sv.set(size, hy, size * (0.8 + rnd() * 0.4))); noduleInst.setMatrixAt(n++, _m);
   }
   noduleInst.count = n; noduleInst.instanceMatrix.needsUpdate = true;
 }
@@ -959,10 +985,14 @@ const hideInMirror = () => {
 };
 const valveMirror = TIER.refl > 0 ? createValveMirror(renderer, TIER, hideInMirror) : null;
 if (valveMirror) world.add(valveMirror.mirror);
+let valveNear = false; // a valve is in mirror range (the governor only drops the mirror when it is actually drawing)
 function updateMirror() {
+  valveNear = false;
   if (!valveMirror) return;
   const m = valveMirror.mirror; let best = null, bd = 1e9;
-  if (GOV.G.refl && GOV.G.post) for (const o of obs) if (o.t === 'valve' && o.mesh) { const a = o.s - state.s; if (a > 0.35 && a < 5 && a < bd) { bd = a; best = o; } }
+  for (const o of obs) if (o.t === 'valve' && o.mesh) { const a = o.s - state.s; if (a > 0.35 && a < 5 && a < bd) { bd = a; best = o; } }
+  valveNear = !!best;
+  if (!(GOV.G.refl && GOV.G.post)) best = null;
   m.visible = !!best;
   if (!best) return;
   if (m.geometry !== best.mesh.geometry) m.geometry = best.mesh.geometry;
@@ -976,10 +1006,11 @@ function applyGfx(G) {
   if (post) post.bloom.enabled = G.bloom;
   const hdr = !!post && G.post;
   setGlow(hdr && G.bloom);
+  glintCap.value = hdr && G.bloom ? 1.1 : 1e4; // just under the bloom threshold (BLOOM_THRESHOLD, 1.25)
   moteMat.uniforms.uGain.value = beam.material.uniforms.uGain.value = hdr ? 0.22 : 1;
   if (resScale !== G.res) { resScale = G.res; resize(); }
 }
-const GOV = makeGovernor(TIER, applyGfx);
+const GOV = makeGovernor(TIER, applyGfx, { mode: PICK.govern, store: sessionStore() });
 function draw(dt) {
   if (post && GOV.G.post) { renderer.toneMapping = THREE.NoToneMapping; post.render(dt); } // ACES happens in the grade pass
   else { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.render(scene, camera); }
@@ -997,30 +1028,35 @@ function resize() {
 addEventListener('resize', () => { resize(); if (titleOn) renderTitle(); });
 if (document.fonts) document.fonts.ready.then(() => { if (titleOn) renderTitle(); });
 
+// Compile every program the game can draw with while the loading screen is up. Instanced things (cells, platelets,
+// white cells, debris, nodules, robots) are already in the scene, so only the valve, which the first stage lacks,
+// gets a stand-in mesh. The post chain draws into the HDR target; the direct path is compiled too only where the
+// governor may switch the post chain off.
 function precompile() {
-  const stage = new THREE.Group();
-  for (const m of [wallMat, rbcMat, wbcMat, debrisMat, valveMat]) { const o = new THREE.Mesh(wbcGeo, m); o.position.copy(camera.position); stage.add(o); }
-  if (valveMirror) valveMirror.mirror.visible = true;
-  scene.add(stage);
-  // both paths: into the HDR target (post chain), and straight to the screen (low tier / governor's last step)
-  if (post) { renderer.setRenderTarget(post.composer.readBuffer); renderer.compile(scene, camera); renderer.setRenderTarget(null); }
-  renderer.compile(scene, camera);
-  scene.remove(stage);
-  if (valveMirror) valveMirror.mirror.visible = false;
+  const stand = new THREE.Mesh(wbcGeo, valveMat); stand.position.copy(camera.position); scene.add(stand);
+  if (post) {
+    if (valveMirror) valveMirror.mirror.visible = true;
+    renderer.setRenderTarget(post.rt); renderer.compile(scene, camera); renderer.setRenderTarget(null);
+    if (valveMirror) valveMirror.mirror.visible = false;
+  }
+  if (!post || GOV.steps.includes('post')) renderer.compile(scene, camera);
+  scene.remove(stand);
 }
 
-// Frame pacing: physics at a fixed 60 Hz; drawing every display frame. On Auto the governor (gfx.js) watches the
-// smoothed frame time during play and sheds or restores one effect at a time.
-let last = performance.now(), acc = 0, frames = 0, fpsAcc = 0, fpsNow = 60, titleSince = 0;
+// Frame pacing: physics at a fixed 60 Hz; drawing every display frame. The governor (quality.js) learns the display's
+// own frame interval at boot and from the throttled title screen, then, on Auto, sheds or restores one effect at a
+// time when play runs slower than that (on Sharp, only resolution).
+let last = performance.now(), acc = 0, frames = 0, fpsAcc = 0, fpsNow = 60, titleSince = 0, prevIdle = false;
 function loop(now) {
   requestAnimationFrame(loop);
-  let dt = (now - last) / 1000; last = now;
-  if (dt > 0.1) dt = 0.1;
+  const raw = now - last; last = now;
+  const dt = Math.min(raw / 1000, 0.1);
   frames++; fpsAcc += dt;
   if (fpsAcc > 1) { fpsNow = frames / fpsAcc; frames = 0; fpsAcc = 0; }
-  if (PICK.auto) GOV.frame(dt * 1000, state.mode === 'play' && !document.hidden);
+  GOV.frame(raw, { visible: !document.hidden, active: state.mode === 'play', idle: prevIdle, valveNear });
   Audio.update(state, S);
-  if (titleOn) { if (titleSince++ > 40 && titleSince % 30) return; } else titleSince = 0;
+  prevIdle = false;
+  if (titleOn) { if (titleSince++ > 40 && titleSince % 30) { prevIdle = true; return; } } else titleSince = 0;
   if (state.mode !== 'paused') {
     acc += dt; let n = 0;
     while (acc >= PHYS_DT && n < 6) { snapPrev(); physics(PHYS_DT); acc -= PHYS_DT; n++; }
@@ -1052,7 +1088,7 @@ function drawInterpolated(dt, a) {
 }
 
 // test hooks
-window.__ts = { reseed: () => { resetCells(); resetPlatelets(); resetMotes(); }, scene, camera, TIER: () => TIER, gfx: () => ({ tier: TIER.name, auto: PICK.auto, ...GOV.G, ft: GOV.s.ft }), startDeep, state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
+window.__ts = { reseed: () => { resetCells(); resetPlatelets(); resetMotes(); }, scene, camera, TIER: () => TIER, gfx: () => ({ tier: TIER.name, auto: PICK.auto, govern: PICK.govern, ...GOV.G, ft: GOV.s.ft, base: GOV.s.base, dropped: GOV.dropped, mirror: !!valveMirror && valveMirror.mirror.visible, k: valveMirror ? valveMirror.mirror.material.uniforms.uK.value : 0 }), mirror: () => valveMirror && valveMirror.mirror, post: () => post, emitters: () => { const e = [lenses, sparks, aim, aimDot]; scene.traverse((o) => { if (o.isSprite) e.push(o); }); return e; }, startDeep, state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
 
 // boot behind the loading screen
 const bootStep = (f, label) => { $('boot-bar').style.animation = 'none'; $('boot-bar').style.transform = `scaleX(${f})`; $('boot-st').textContent = label; return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); };

@@ -1,49 +1,32 @@
-// Graphics quality: tiers picked from the device, the post chain (emissive bloom, colour grade), the wet-valve
-// reflection, and a governor that sheds effects when frames get slow. Gameplay never reads anything in here.
+// Graphics: the post chain (emissive bloom, colour grade), the wet-valve reflection and the float-target probe.
+// Gameplay never reads anything in here.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 
-// high: desktops. medium: phones and tablets. low: weak devices and the Battery setting, the same cost as the
-// game's old phone path (Phong, one forward pass, no post-processing).
-export const TIERS = {
-  high:   { name: 'high',   dpr: 2,   cells: 360, platelets: 160, nodules: 12, motes: 300, radial: 56, beam: true,  lite: false, phys: true,  post: true,  bloomScale: 1,   msaa: 4, refl: 0.4,  tex: 512 },
-  medium: { name: 'medium', dpr: 1.5, cells: 110, platelets: 60,  nodules: 7,  motes: 0,   radial: 40, beam: false, lite: false, phys: false, post: true,  bloomScale: 0.5, msaa: 2, refl: 0.25, tex: 512 },
-  low:    { name: 'low',    dpr: 1,   cells: 110, platelets: 0,   nodules: 0,  motes: 0,   radial: 40, beam: false, lite: true,  phys: false, post: false, bloomScale: 0,   msaa: 0, refl: 0,    tex: 256 },
-};
+// Tiers, tier picking and the governor live in quality.js (pure, unit-tested); this file is the rendering side.
 
-// Device signals only: touch + screen size, pixel ratio, CPU cores and memory (Chrome/Android report memory; Safari does not).
-export function detectTier(isTouch) {
-  const mem = navigator.deviceMemory || 0, cores = navigator.hardwareConcurrency || 0, dpr = devicePixelRatio || 1;
-  const small = Math.min(screen.width || innerWidth, screen.height || innerHeight) < 820;
-  if ((mem && mem <= 2) || (cores && cores <= 2)) return 'low';
-  if (isTouch || small) {
-    if ((mem && mem <= 3) || (cores && cores <= 4 && dpr < 2)) return 'low';
-    return 'medium';
-  }
-  if (cores && cores < 4) return 'medium';
-  return 'high';
+// The post chain, PMREM and the valve mirror all render into half-float targets. Probed on a throwaway context
+// before the game's own renderer exists, so the canvas can be created without MSAA when the post chain will draw
+// (its multisampled buffer would never be seen), and with MSAA on the plain path.
+export function floatTargetsSupported() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    return !!(gl && (gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')));
+  } catch (e) { return false; }
 }
 
-// ?quality=low|medium|high wins, then the old ?gfx= values and the Graphics setting (Auto / Sharp / Battery).
-// Only Auto lets the governor move things.
-export function pickTier(qs, pref, isTouch) {
-  const q = (qs.get('quality') || '').toLowerCase();
-  if (TIERS[q]) return { tier: TIERS[q], auto: false };
-  const g = qs.get('gfx') || pref || 'auto';
-  if (g === 'high') return { tier: TIERS.high, auto: false };
-  if (g === 'battery') return { tier: { ...TIERS.low, name: 'battery', cells: 50, radial: 32 }, auto: false };
-  if (g === 'phone') return { tier: TIERS.medium, auto: false };
-  return { tier: TIERS[detectTier(isTouch)], auto: true };
-}
+// Bloom picks out HDR luminance above this. Emitters (robot lenses, target and pickup rings, sparks) sit well above
+// it; lit surfaces are kept below it (see SPEC_CAP in main.js), so only things that give off light glow.
+export const BLOOM_THRESHOLD = 1.25;
 
 // Colour grade, in display-linear light after ACES (the same curve and exposure as the low tier's direct render):
-// split tone (cool shadows, warm highlights), lift/gamma/gain, saturation, contrast, vignette, and a dither scaled
-// to one 8-bit sRGB step so the dark red fog never bands. OutputPass after it only encodes sRGB.
+// split tone (cool shadows, warm highlights), lift/gamma/gain, saturation, contrast, vignette. It is the last pass
+// and draws straight to the screen: it encodes sRGB itself (no separate OutputPass, which saves a full-resolution
+// half-float write and read per frame) and dithers by one 8-bit step so the dark red fog never bands.
 const GradeShader = {
   name: 'TinySurgeonGrade',
   uniforms: {
@@ -70,32 +53,33 @@ const GradeShader = {
       c = 0.18 * pow(c / 0.18, vec3(uContrast));
       vec2 d = vUv - 0.5;
       c *= 1.0 - uVig * smoothstep(0.12, 0.55, dot(d, d) * 2.0);
-      c = clamp(c, 0.0, 1.0);
+      c = sRGBTransferOETF(vec4(clamp(c, 0.0, 1.0), 1.0)).rgb;
       float h = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-      c += h * 0.0086 * pow(max(c, vec3(1e-4)), vec3(0.545));
-      gl_FragColor = vec4(c, 1.0);
+      gl_FragColor = vec4(c + h / 255.0, 1.0);
     }`,
 };
 
 export function createPost(renderer, scene, camera, tier) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  // the scene renders into an HDR (half-float) target; MSAA only on that one, the grade target needs none
+  // The scene renders into one HDR (half-float) target, MSAA only where the tier asks for it (high). Bloom works in
+  // place on it and the grade reads it and draws to the screen, so the composer's second target is never used:
+  // it is kept at 1x1.
   const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: tier.msaa });
   const composer = new EffectComposer(renderer, rt);
-  composer.renderTarget2.samples = 0;
+  const spare = composer.renderTarget2; spare.samples = 0; spare.setSize(1, 1);
   const k = tier.bloomScale;
   // UnrealBloomPass already works from half resolution down; medium halves that again
-  const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(2, size.x * k), Math.max(2, size.y * k)), 0.5, 0.42, 1.25); // strength, radius, threshold (HDR luminance)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(Math.max(2, size.x * k), Math.max(2, size.y * k)), 0.5, 0.42, BLOOM_THRESHOLD); // strength, radius, threshold (HDR luminance)
   const baseSize = bloom.setSize.bind(bloom);
   bloom.setSize = (w, h) => baseSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k)));
   const grade = new ShaderPass(GradeShader);
+  grade.material.toneMapped = false; // ACES is applied inside the grade
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(bloom);
   composer.addPass(grade);
-  composer.addPass(new OutputPass());
   return {
-    composer, bloom, grade,
-    setSize(w, h, pr) { composer.setPixelRatio(pr); composer.setSize(w, h); }, // setSize frees and reallocates each target
+    composer, bloom, grade, rt,
+    setSize(w, h, pr) { composer.setPixelRatio(pr); composer.setSize(w, h); spare.setSize(1, 1); }, // frees and reallocates the targets
     render(dt) { if (composer.readBuffer !== rt) composer.swapBuffers(); composer.render(dt); },
   };
 }
@@ -132,51 +116,5 @@ export function createValveMirror(renderer, tier, hideInside) {
     mirror,
     setSize(pr) { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); mirror.getRenderTarget().setSize(Math.max(64, Math.round(s.x * tier.refl)), Math.max(64, Math.round(s.y * tier.refl))); void pr; },
     dispose() { own.dispose(); mirror.dispose(); },
-  };
-}
-
-// Frame-time governor. Smoothed frame time over ~20 ms for ~2 s sheds one step: the reflection, then bloom, then
-// resolution, then the post chain, then more resolution. A display held at a steady 30 fps (iPhone Low Power Mode)
-// may shed effects but never resolution. Steps come back one at a time after a long run of fast frames, and
-// each step back that gets undone doubles the wait before the next try.
-export function makeGovernor(tier, apply) {
-  const G = { refl: tier.refl > 0, bloom: tier.post, post: tier.post, res: 1 };
-  const s = { ft: 16.7, jit: 0, slow: 0, good: 0, cool: 2, wait: 10, t: 0, lastUp: -1e9 };
-  function down(locked) {
-    if (G.refl) G.refl = false;
-    else if (G.bloom) G.bloom = false;
-    else if (G.res > 0.86 && !locked) G.res = 0.85;
-    else if (G.post) G.post = false;
-    else if (G.res > 0.73 && !locked) G.res = 0.72;
-    else return false;
-    return true;
-  }
-  function up() {
-    if (G.res < 0.8) G.res = 0.85;
-    else if (!G.post && tier.post) G.post = true;
-    else if (G.res < 1) G.res = 1;
-    else if (!G.bloom && tier.post) G.bloom = true;
-    else if (!G.refl && tier.refl > 0) G.refl = true;
-    else return false;
-    return true;
-  }
-  return {
-    G, s,
-    frame(dtms, active) {
-      s.t += dtms / 1000;
-      if (!active) { s.slow = 0; s.good = 0; return; }
-      const k = 1 - Math.exp(-dtms / 500);
-      s.jit += (Math.abs(dtms - s.ft) - s.jit) * k; s.ft += (dtms - s.ft) * k;
-      if (s.cool > 0) { s.cool -= dtms / 1000; return; }
-      const locked30 = Math.abs(s.ft - 33.3) < 2.5 && s.jit < 3;
-      if (s.ft > 20) { s.slow += dtms / 1000; s.good = 0; } else { s.slow = 0; s.good = s.ft < 17.8 && s.jit < 4 ? s.good + dtms / 1000 : 0; }
-      if (s.slow > 2) {
-        if (down(locked30)) { if (s.t - s.lastUp < 15) s.wait = Math.min(160, s.wait * 2); apply(G); }
-        s.slow = 0; s.cool = 1.5;
-      } else if (s.good > s.wait) {
-        if (up()) { s.lastUp = s.t; apply(G); }
-        s.good = 0; s.cool = 1.5;
-      }
-    },
   };
 }
