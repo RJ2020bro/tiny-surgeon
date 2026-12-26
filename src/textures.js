@@ -69,7 +69,7 @@ export function makeCellNormalMap(S = 512, pbr = false) {
 }
 
 // Robot shell: one Kresling panel per texture tile. Fine brushing along the panel, worn creases at its edges
-// (rougher and slightly occluded; metalness stays full, since bare-lit edges read as a wireframe cage). Normal + ORM maps; the finish sets the base colour, metal and gloss.
+// (a touch rougher and occluded). Kept faint: rough or non-metal edges catch the headlight and read as a wire cage. Normal + ORM maps; the finish sets the base colour, metal and gloss.
 export const METAL_ROUGH_BASE = 0.6; // G of a clean brushed panel: material.roughness = finish roughness / this
 export function makeMetalMaps(S = 128) {
   let seed = 2027;
@@ -80,9 +80,9 @@ export function makeMetalMaps(S = 128) {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const u = x / S, v = y / S;
     const edge = Math.min(u, 1 - u, v, 1 - v, Math.abs(u + v - 1) * 0.7); // panel border and its diagonal crease (b to c)
-    const wear = 1 - Math.min(1, edge / 0.05);
+    const wear = 1 - Math.min(1, edge / 0.04);
     const brush = (lines[y] - 0.5) * 0.35 + (lines[(y + 3) % S] - 0.5) * 0.2 + Math.sin(u * 40 + lines[y] * 6) * 0.04;
-    H[y * S + x] = brush * 0.12 - wear * wear * 0.1;
+    H[y * S + x] = brush * 0.12 - wear * wear * 0.05;
     E[y * S + x] = wear;
   }
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'); return [c, x, x.createImageData(S, S)]; };
@@ -92,8 +92,8 @@ export function makeMetalMaps(S = 128) {
     const hx = H[y * S + Math.min(S - 1, x + 1)] - H[y * S + Math.max(0, x - 1)], hy = H[Math.min(S - 1, y + 1) * S + x] - H[Math.max(0, y - 1) * S + x];
     let nx = -hx * 2.2, ny = -hy * 2.2, nz = 1; const l = Math.hypot(nx, ny, nz);
     nimg.data[i * 4] = (nx / l * 0.5 + 0.5) * 255; nimg.data[i * 4 + 1] = (ny / l * 0.5 + 0.5) * 255; nimg.data[i * 4 + 2] = (nz / l * 0.5 + 0.5) * 255; nimg.data[i * 4 + 3] = 255;
-    const w = E[i], g = METAL_ROUGH_BASE + (lines[y] - 0.5) * 0.08 + w * 0.3;
-    oimg.data[i * 4] = (1 - w * 0.15) * 255; oimg.data[i * 4 + 1] = Math.min(1, g) * 255; oimg.data[i * 4 + 2] = 255; oimg.data[i * 4 + 3] = 255;
+    const w = E[i], g = METAL_ROUGH_BASE + (lines[y] - 0.5) * 0.08 + w * 0.08;
+    oimg.data[i * 4] = (1 - w * 0.1) * 255; oimg.data[i * 4 + 1] = Math.min(1, g) * 255; oimg.data[i * 4 + 2] = 255; oimg.data[i * 4 + 3] = 255;
   }
   nctx.putImageData(nimg, 0, 0); octx.putImageData(oimg, 0, 0);
   const normal = new THREE.CanvasTexture(nc), orm = new THREE.CanvasTexture(oc);
