@@ -1,0 +1,73 @@
+// Graphics check: loads the game at each quality tier (?quality=high|medium|low) in Chromium, parks the swarm in
+// front of a valve and in open vessel, and fails if a shader does not compile, the page throws, or the frame is
+// black. Saves a screenshot per tier and scene to gfx-shots/ (CI keeps them as an artifact).
+// Run after `npx playwright install chromium`: node scripts/gfxcheck.cjs
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..');
+const OUT = path.join(ROOT, 'gfx-shots');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.css': 'text/css' };
+function serve() {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const f = path.normalize(path.join(ROOT, decodeURIComponent(req.url.split('?')[0])));
+      if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' });
+      fs.createReadStream(f).pipe(res);
+    });
+    srv.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+}
+const TIERS = [['high', { width: 1280, height: 720 }], ['medium', { width: 390, height: 664 }], ['low', { width: 390, height: 664 }]];
+const SCENES = [
+  { name: 'valve', stage: 1, at: (obs) => { const v = obs.find((o) => o.t === 'valve'); return v.s - 1.9; } },
+  { name: 'vessel', stage: 0, at: (obs) => { const w = obs.find((o) => o.t === 'wbc'); return w.s - 2.2; } },
+];
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const srv = await serve();
+  const base = `http://127.0.0.1:${srv.address().port}/index.html`;
+  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const problems = [];
+  for (const [tier, viewport] of TIERS) {
+    const p = await b.newPage({ viewport });
+    const bad = [];
+    p.on('pageerror', (e) => bad.push('page error: ' + e.message));
+    p.on('console', (m) => { const t = m.text(); if ((m.type() === 'error' || m.type() === 'warning') && /THREE|WebGL|shader|GL_/i.test(t)) bad.push(`console ${m.type()}: ${t.slice(0, 400)}`); });
+    await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await p.goto(`${base}?quality=${tier}`, { waitUntil: 'commit' });
+    await p.waitForFunction(() => !document.getElementById('boot'), null, { timeout: 60000 });
+    for (const sc of SCENES) {
+      const at = await p.evaluate(({ stage, atSrc }) => {
+        const T = window.__ts, st = T.state; st.chain = false; T.startStage(stage);
+        const at = new Function('return ' + atSrc)()(T.obs());
+        st.s = at; st.inv = 1e9;
+        for (let k = 0; k < 30; k++) { st.s = at; T.step(1 / 60); }
+        st.mode = 'paused';
+        for (const id of ['intro', 'tut', 'coach']) document.getElementById(id).classList.remove('show');
+        return at;
+      }, { stage: sc.stage, atSrc: sc.at.toString() });
+      await p.waitForTimeout(600);
+      const info = await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => {
+        // runs right after the game's own frame, before the canvas is composited, so the drawing buffer is intact
+        const T = window.__ts, gl = T.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        let sum = 0, lit = 0, n = 0;
+        for (let i = 0; i < px.length; i += 4 * 7) { const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]; sum += l; if (l > 12) lit++; n++; }
+        resolve({ mean: sum / n, lit: lit / n, size: [w, h], gfx: T.gfx() });
+      })));
+      const shot = path.join(OUT, `${tier}-${sc.name}.png`);
+      await p.screenshot({ path: shot });
+      console.log(JSON.stringify({ tier, scene: sc.name, s: +at.toFixed(2), ...info }));
+      if (!info.gfx || info.gfx.tier !== tier) problems.push(`${tier}/${sc.name}: tier is ${info.gfx && info.gfx.tier}`);
+      if (info.mean < 3 || info.lit < 0.05) problems.push(`${tier}/${sc.name}: frame is nearly black (mean ${info.mean.toFixed(1)}, lit ${(info.lit * 100).toFixed(1)}%)`);
+    }
+    for (const m of bad) problems.push(`${tier}: ${m}`);
+    await p.close();
+  }
+  await b.close();
+  srv.close();
+  if (problems.length) { console.error('GFX CHECK FAILED:\n  ' + problems.join('\n  ')); process.exit(1); }
+  console.log('gfx check OK: every tier compiled and drew both scenes');
+})().catch((e) => { console.error(e); process.exit(1); });
