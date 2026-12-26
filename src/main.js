@@ -147,10 +147,11 @@ function collapseAt(s) { let z = 0; for (const o of obs) if (o.t === 'collapse')
 const wallR = (s, th) => R0(s) * stenAt(s) * (1 - plaqueAt(s, th)) - collapseAt(s) * R0(s);
 
 // Vessel wall: endothelium colour + normal maps, and on PBR tiers an ORM map (wet glossy cells, rough shadowed
-// creases) lit by the in-vessel environment; high adds a thin wet clearcoat over the bumps and a soft tissue sheen.
+// creases) lit by the in-vessel environment; high adds a thin wet clearcoat over the bumps. Everything inside a tube
+// is seen at a grazing angle, where Fresnel boosts reflections, so the coat and the environment are kept weak.
 const wallMat = tissue(mat({ color: 0xffffff, vertexColors: true, map: cellTex.color, normalMap: cellTex.normal, normalScale: new THREE.Vector2(0.45, 0.45), roughness: LITE ? 0.45 : 0.85,
-  roughnessMap: cellTex.orm, aoMap: cellTex.orm, aoMapIntensity: 0.7, metalness: 0, envMap: envTex, envMapIntensity: 0.35, side: THREE.FrontSide }, 0x4a2a24, 70,
-  { clearcoat: 0.3, clearcoatRoughness: 0.32, sheen: 0.5, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xff9a8a) }), true);
+  roughnessMap: cellTex.orm, aoMap: cellTex.orm, aoMapIntensity: 0.8, metalness: 0, envMap: envTex, envMapIntensity: 0.18, side: THREE.FrontSide }, 0x4a2a24, 70,
+  { clearcoat: 0.14, clearcoatRoughness: 0.38 }), true);
 function buildVessel() {
   if (vessel) { world.remove(vessel); vessel.geometry.dispose(); }
   const radial = TIER.radial, M = path.M, n = (M + 1) * (radial + 1);
@@ -191,7 +192,7 @@ function rbcGeometry() {
   for (let i = n; i >= 0; i--) { const x = Math.sin((i / n) * Math.PI / 2); pts.push(new THREE.Vector2(Math.max(x, 1e-4), -zf(x))); }
   const g = new THREE.LatheGeometry(pts, LITE ? 12 : 18); g.rotateX(Math.PI / 2); g.computeVertexNormals(); return g;
 }
-const rbcMat = tissue(mat({ color: 0x9a0e0a, roughness: 0.42, envMap: envTex, envMapIntensity: 0.25 }, 0x3a1612, 36, { sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xff6a5a) }));
+const rbcMat = tissue(mat({ color: 0x9a0e0a, roughness: 0.42, envMap: envTex, envMapIntensity: 0.25 }, 0x3a1612, 36, { sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xff6a5a) }));
 const rbc = new THREE.InstancedMesh(rbcGeometry(), rbcMat, TIER.cells);
 rbc.frustumCulled = false; world.add(rbc);
 let cells = [];
@@ -306,12 +307,12 @@ const formExtent = (form) => (form === 'stream' ? 0 : form === 'scaffold' ? S.R 
 const wbcGeo = (() => { const g = mergeVertices(new THREE.IcosahedronGeometry(1, LITE ? 3 : 4)); const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); const n = 0.06 * Math.sin(_v.x * 13) * Math.sin(_v.y * 11) * Math.sin(_v.z * 12) + 0.04 * Math.sin(_v.x * 29 + _v.z * 23); _v.multiplyScalar(1 + n); p.setXYZ(i, _v.x, _v.y, _v.z); }
   g.computeVertexNormals(); return g; })();
-const wbcMat = tissue(mat({ color: 0xe8c8bc, roughness: 0.5, envMap: envTex, envMapIntensity: 0.25 }, 0x403030, 30, { sheen: 0.8, sheenRoughness: 0.6, sheenColor: new THREE.Color(0xfff0e8) }));
+const wbcMat = tissue(mat({ color: 0xe8c8bc, roughness: 0.5, envMap: envTex, envMapIntensity: 0.25 }, 0x403030, 30, { sheen: 0.35, sheenRoughness: 0.6, sheenColor: new THREE.Color(0xfff0e8) }));
 const debrisGeo = (() => { const g = mergeVertices(new THREE.IcosahedronGeometry(1, 2)); const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); _v.multiplyScalar(1 + 0.25 * Math.sin(_v.x * 5.1) * Math.sin(_v.y * 4.3 + 1) * Math.sin(_v.z * 6.7 + 2)); p.setXYZ(i, _v.x, _v.y, _v.z); }
   g.computeVertexNormals(); return g; })();
 const debrisMat = tissue(mat({ color: 0x7a1210, emissive: 0x220302, roughness: 0.5, envMap: envTex, envMapIntensity: 0.3 }, 0x6a3a34, 60, { clearcoat: 0.5, clearcoatRoughness: 0.25 }));
-const valveMat = tissue(mat({ color: 0xd88070, roughness: 0.5, envMap: envTex, envMapIntensity: 0.3, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false }, 0x50302a, 50, { sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffc0b0) }));
+const valveMat = tissue(mat({ color: 0xd88070, roughness: 0.5, envMap: envTex, envMapIntensity: 0.18, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false }, 0x50302a, 50, { sheen: 0.2, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffc0b0) }));
 const ringTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
   x.strokeStyle = '#fff'; x.lineWidth = 7; x.shadowColor = '#fff'; x.shadowBlur = 10; x.beginPath(); x.arc(64, 64, 46, 0, TAU); x.stroke();
   x.lineWidth = 3; x.globalAlpha = 0.5; x.beginPath(); x.arc(64, 64, 56, 0, TAU); x.stroke(); return new THREE.CanvasTexture(c); })();
@@ -1040,7 +1041,7 @@ function drawInterpolated(dt, a) {
 }
 
 // test hooks
-window.__ts = { scene, camera, TIER: () => TIER, gfx: () => ({ tier: TIER.name, auto: PICK.auto, ...GOV.G, ft: GOV.s.ft }), startDeep, state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
+window.__ts = { reseed: () => { resetCells(); resetPlatelets(); resetMotes(); }, scene, camera, TIER: () => TIER, gfx: () => ({ tier: TIER.name, auto: PICK.auto, ...GOV.G, ft: GOV.s.ft }), startDeep, state, STAGES, startStage, setForm, finish, nextStage, obs: () => obs, step: (h) => { physics(h); visuals(h); }, renderer };
 
 // boot behind the loading screen
 const bootStep = (f, label) => { $('boot-bar').style.animation = 'none'; $('boot-bar').style.transform = `scaleX(${f})`; $('boot-st').textContent = label; return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); };

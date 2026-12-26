@@ -53,7 +53,7 @@ const GradeShader = {
     uGain: { value: new THREE.Vector3(1.02, 1.0, 0.98) },
     uShadow: { value: new THREE.Vector3(0.97, 1.0, 1.05) },
     uHigh: { value: new THREE.Vector3(1.04, 1.0, 0.95) },
-    uSat: { value: 0.93 }, uContrast: { value: 1.05 }, uVig: { value: 0.3 },
+    uSat: { value: 0.97 }, uContrast: { value: 1.08 }, uVig: { value: 0.3 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 uLift, uGamma, uGain, uShadow, uHigh; uniform float uSat, uContrast, uVig; varying vec2 vUv;

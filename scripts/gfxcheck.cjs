@@ -43,8 +43,9 @@ const SCENES = [
       const at = await p.evaluate(({ stage, atSrc }) => {
         const T = window.__ts, st = T.state; st.chain = false; T.startStage(stage);
         const at = new Function('return ' + atSrc)()(T.obs());
-        st.s = at; st.inv = 1e9;
+        st.s = at; st.inv = 1e9; T.reseed();
         for (let k = 0; k < 30; k++) { st.s = at; T.step(1 / 60); }
+        st.t = 0.07; st.s = at; T.step(1 / 60); // robots blink while invulnerable: end on a visible phase
         st.mode = 'paused';
         for (const id of ['intro', 'tut', 'coach']) document.getElementById(id).classList.remove('show');
         return at;

@@ -80,9 +80,9 @@ export function makeMetalMaps(S = 128) {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const u = x / S, v = y / S;
     const edge = Math.min(u, 1 - u, v, 1 - v, Math.abs(u + v - 1) * 0.7); // panel border and its diagonal crease (b to c)
-    const wear = 1 - Math.min(1, edge / 0.07);
+    const wear = 1 - Math.min(1, edge / 0.05);
     const brush = (lines[y] - 0.5) * 0.35 + (lines[(y + 3) % S] - 0.5) * 0.2 + Math.sin(u * 40 + lines[y] * 6) * 0.04;
-    H[y * S + x] = brush * 0.12 - wear * wear * 0.5;
+    H[y * S + x] = brush * 0.12 - wear * wear * 0.3;
     E[y * S + x] = wear;
   }
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'); return [c, x, x.createImageData(S, S)]; };
@@ -92,8 +92,8 @@ export function makeMetalMaps(S = 128) {
     const hx = H[y * S + Math.min(S - 1, x + 1)] - H[y * S + Math.max(0, x - 1)], hy = H[Math.min(S - 1, y + 1) * S + x] - H[Math.max(0, y - 1) * S + x];
     let nx = -hx * 2.2, ny = -hy * 2.2, nz = 1; const l = Math.hypot(nx, ny, nz);
     nimg.data[i * 4] = (nx / l * 0.5 + 0.5) * 255; nimg.data[i * 4 + 1] = (ny / l * 0.5 + 0.5) * 255; nimg.data[i * 4 + 2] = (nz / l * 0.5 + 0.5) * 255; nimg.data[i * 4 + 3] = 255;
-    const w = E[i], g = METAL_ROUGH_BASE + (lines[y] - 0.5) * 0.08 + w * 0.38;
-    oimg.data[i * 4] = (1 - w * 0.35) * 255; oimg.data[i * 4 + 1] = Math.min(1, g) * 255; oimg.data[i * 4 + 2] = (1 - w * 0.4) * 255; oimg.data[i * 4 + 3] = 255;
+    const w = E[i], g = METAL_ROUGH_BASE + (lines[y] - 0.5) * 0.08 + w * 0.3;
+    oimg.data[i * 4] = (1 - w * 0.15) * 255; oimg.data[i * 4 + 1] = Math.min(1, g) * 255; oimg.data[i * 4 + 2] = (1 - w * 0.2) * 255; oimg.data[i * 4 + 3] = 255;
   }
   nctx.putImageData(nimg, 0, 0); octx.putImageData(oimg, 0, 0);
   const normal = new THREE.CanvasTexture(nc), orm = new THREE.CanvasTexture(oc);
