@@ -8,6 +8,7 @@
 // pixel of its design point, which keeps touch exact.
 import * as THREE from 'three';
 import { W, H, TAU } from '../kit.js';
+import { B2 } from './models2.js';
 
 const L = (x, y, z = 0) => new THREE.Vector3(x, -y, z);
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -40,7 +41,21 @@ function makeKit({ env, hi, patch }) {
     }
   };
   const noiseTex = (S, k, base, amp) => canvas(S, S, (g) => { g.fillStyle = base; g.fillRect(0, 0, S, S); for (let i = 0; i < k; i++) { const r = 1 + rnd() * S * 0.02; g.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '255,255,255'},${amp * rnd()})`; g.beginPath(); g.arc(rnd() * S, rnd() * S, r, 0, TAU); g.fill(); } });
-  return { TS, canvas, ctex, rnd, reseed, wet, glass, M, mats, planarUV, stick, pose, vessel, noiseTex, env };
+  // a painted tissue bed over design point (cx, cy): paint(c, X, Y, k) draws in design units through X(), Y() and scale k
+  const bed = ({ cx, cy, r, dome = 0, paint, rough = 0.45, coat = 0.6, bump = 1.5, seg = 120, sheen = 0.3 }) => {
+    const S = TS, k = S / (2 * r), X = (x) => (x - cx) * k + S / 2, Y = (y) => (y - cy) * k + S / 2;
+    const c = canvas(S, S, (g) => paint(g, X, Y, k));
+    const geo = new THREE.CircleGeometry(r, seg); const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const d = Math.hypot(p.getX(i), p.getY(i)) / r; p.setZ(i, dome * (1 - d * d)); }
+    geo.computeVertexNormals(); planarUV(geo, r);
+    const m = new THREE.Mesh(geo, wet({ map: ctex(c), bumpMap: bump ? ctex(c, false) : null, bumpScale: bump, roughness: rough, clearcoat: coat, sheen }));
+    m.position.copy(L(cx, cy)); m.receiveShadow = true; m.userData.z = (x, y) => { const d = Math.min(1, Math.hypot(x - cx, y - cy) / r); return dome * (1 - d * d); };
+    return m;
+  };
+  // a tube along design points [x, y, z]
+  const tube = (pts, r, mat, closed = false, seg = 64) => { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => L(x, y, z)), closed), seg, r, 16, closed), mat); m.castShadow = m.receiveShadow = true; return m; };
+  const nylon = M(new THREE.MeshStandardMaterial({ color: 0x1a2a8a, roughness: 0.3, metalness: 0.05 }));
+  const steelM = M(new THREE.MeshStandardMaterial({ color: 0xb8bec8, metalness: env ? 1 : 0.5, roughness: env ? 0.22 : 0.3, envMap: env, envMapIntensity: env ? 1 : 0 }));
+  return { TS, canvas, ctex, rnd, reseed, wet, glass, M, mats, planarUV, stick, pose, vessel, noiseTex, env, bed, tube, nylon, steelM };
 }
 
 // ---------- the eye (cataract, cornea transplant) ----------
@@ -387,7 +402,7 @@ function septalModel(K) {
   };
 }
 
-const BUILDERS = { cataract: cataractModel, cornea: corneaModel, 'retina-laser': retinaModel, mitral: mitralModel, 'septal-closure': septalModel };
+const BUILDERS = { cataract: cataractModel, cornea: corneaModel, 'retina-laser': retinaModel, mitral: mitralModel, 'septal-closure': septalModel, ...B2 };
 export const MODEL_IDS = new Set(Object.keys(BUILDERS));
 
 export function createModels({ env, hi, patch }) {

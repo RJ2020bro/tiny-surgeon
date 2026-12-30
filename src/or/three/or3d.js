@@ -332,7 +332,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       prG.restore();
       R3.on = false;
       if (curModel) { prG.setTransform(1, 0, 0, 1, 0, 0); prG.clearRect(0, 0, TEXW, TEXH); curModel.update(R, dt); }
-      if (ovG) { ovG.setTransform(ovS, 0, 0, ovS, 0, 0); D.readouts(ovG, R, def.view); if (R.I && R.I.down && R.offset) D.lead(ovG, R.I); }
+      if (ovG) { ovG.setTransform(ovS, 0, 0, ovS, 0, 0); if (curModel && curModel.guides) { ovG.save(); curModel.guides(R, ovG, D); ovG.restore(); } D.readouts(ovG, R, def.view); if (R.I && R.I.down && R.offset) D.lead(ovG, R.I); }
       hmG.clearRect(0, 0, hmC.width, hmC.height); hmG.drawImage(prC, 0, 0, hmC.width, hmC.height); hmT.needsUpdate = true;
       hsG.clearRect(0, 0, hsC.width, hsC.height); hsG.drawImage(hmC, 0, 0, hsC.width, hsC.height); hsT.needsUpdate = true;
       prT.needsUpdate = true;
