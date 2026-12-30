@@ -256,12 +256,12 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
     else if (V.light === 'lamp') { key.intensity = 5.5e6; key.decay = 2; key.angle = 0.5; key.penumbra = 0.65; hemi.intensity = 0.4; rim.intensity = 0.3; }
     else { key.intensity = 0; key.decay = 2; key.angle = 0.9; key.penumbra = 1; hemi.intensity = 0.2; rim.intensity = 0.15; } // a display: lit from within, the glass only reflects the room
     D.R3.tools3d = !disp;
-    U.uLift.value = curModel ? (curModel.free ? 0 : curModel.lift ?? 1) : 1;
-    if (curModel) { U.uRelief.value = 2; U.uBowl.value = 0; U.uDome.value = 0; key.intensity *= ks; }
+    U.uLift.value = curModel && !curModel.keep ? (curModel.free ? 0 : curModel.lift ?? 1) : 1;
+    if (curModel && !curModel.keep) { U.uRelief.value = 2; U.uBowl.value = 0; U.uDome.value = 0; key.intensity *= ks; }
     tissue.visible = !(curModel && curModel.hide);
     const ml = curModel && curModel.light; mLight.intensity = ml ? ml.i : 0; if (ml) { mLight.position.set(ml.dir[0] * 1000, ml.dir[1] * 1000, ml.dir[2] * 1000); hemi.intensity = ml.fill; }
     layout();
-    const k = v + '|' + (sceneKey || '');
+    const k = v + '|' + (curModel && curModel.noScene ? '' : sceneKey || '');
     if (k !== bgKey) { bgKey = k; paintBg(); }
   }
   function paintBg() {
@@ -289,7 +289,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   function emitters(R) {
     let n = 0; const hot = bloomOn ? 2.4 : 1;
     const put = (x, y, r, col, a) => { if (n >= MAXE) return; lift(x, y, 14 + zAtM(x, y), _o.position); _o.scale.setScalar(r * 2); _o.quaternion.copy(camera.quaternion); _o.updateMatrix(); emit.setMatrixAt(n, _o.matrix); emit.setColorAt(n, parseCol(col, a * hot)); n++; };
-    for (const gl of D.R3.glows) if (!curModel || (gl.r <= 20 && !curModel.noGlow)) put(gl.x, gl.y, gl.r, gl.c, 0.85); // a model's own materials carry its sheen
+    for (const gl of D.R3.glows) if (!curModel || curModel.keep || (gl.r <= 20 && !curModel.noGlow)) put(gl.x, gl.y, gl.r, gl.c, 0.85); // a model's own materials carry its sheen
     for (const q of R.parts) put(q.x, q.y, 7, q.color, Math.min(1, q.life * 2) * 1.2);
     emit.count = n; emit.instanceMatrix.needsUpdate = true; if (emit.instanceColor) emit.instanceColor.needsUpdate = true;
   }
@@ -318,7 +318,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       const def = R.def;
       const wantM = models.get(def.id);
       if (wantM !== curModel) { if (curModel) scene.remove(curModel.anchor); curModel = wantM; if (wantM) scene.add(wantM.anchor); view = null; }
-      if (view !== def.view || bgKey !== def.view + '|' + (def.scene || '')) setView(def.view, def.scene);
+      if (view !== def.view || bgKey !== def.view + '|' + (curModel && curModel.noScene ? '' : def.scene || '')) setView(def.view, def.scene);
       if (vw !== innerWidth || vh !== innerHeight) layout();
       // overlay canvas: design-sized, crisp at the device ratio, mapped onto the tilted plane by CSS
       const dpr = Math.min(2, devicePixelRatio || 1), want = Math.min(3, dpr * Math.max(1, vw / W));
@@ -331,7 +331,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       def.draw(R, prG, D);
       prG.restore();
       R3.on = false;
-      if (curModel) { prG.setTransform(1, 0, 0, 1, 0, 0); prG.clearRect(0, 0, TEXW, TEXH); curModel.update(R, dt); }
+      if (curModel) { if (!curModel.keep) { prG.setTransform(1, 0, 0, 1, 0, 0); prG.clearRect(0, 0, TEXW, TEXH); } curModel.update(R, dt); }
       if (ovG) { ovG.setTransform(ovS, 0, 0, ovS, 0, 0); if (curModel && curModel.guides) { ovG.save(); curModel.guides(R, ovG, D); ovG.restore(); } D.readouts(ovG, R, def.view); if (R.I && R.I.down && R.offset) D.lead(ovG, R.I); }
       hmG.clearRect(0, 0, hmC.width, hmC.height); hmG.drawImage(prC, 0, 0, hmC.width, hmC.height); hmT.needsUpdate = true;
       hsG.clearRect(0, 0, hsC.width, hsC.height); hsG.drawImage(hmC, 0, 0, hsC.width, hsC.height); hsT.needsUpdate = true;
