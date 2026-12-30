@@ -30,7 +30,7 @@ function gridField(G, mat) {
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
       let h = 0, r = 0, gg = 0, b = 0, w = 0;
       for (let dj = -1; dj <= 0; dj++) for (let di = -1; di <= 0; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue; const o = cell[jj * n + ii]; h += o[0]; r += o[1]; gg += o[2]; b += o[3]; w++; }
-      const v = j * (n + 1) + i, edge = i === 0 || j === 0 || i === n || j === n; p.setZ(v, edge ? 0 : h / w); col[v * 3] = r / w; col[v * 3 + 1] = gg / w; col[v * 3 + 2] = b / w;
+      const v = j * (n + 1) + i, edge = i === 0 || j === 0 || i === n || j === n; p.setZ(v, edge ? 0 : h / w); col[v * 3] = (r / w) ** 2.2; col[v * 3 + 1] = (gg / w) ** 2.2; col[v * 3 + 2] = (b / w) ** 2.2; // sRGB to linear
     }
     p.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.computeVertexNormals();
   };
