@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { W, H, TAU } from '../kit.js';
 import { B2 } from './models2.js';
 import { B3 } from './models3.js';
+import { B4 } from './models4.js';
 
 const L = (x, y, z = 0) => new THREE.Vector3(x, -y, z);
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -403,7 +404,7 @@ function septalModel(K) {
   };
 }
 
-const BUILDERS = { cataract: cataractModel, cornea: corneaModel, 'retina-laser': retinaModel, mitral: mitralModel, 'septal-closure': septalModel, ...B2, ...B3 };
+const BUILDERS = { cataract: cataractModel, cornea: corneaModel, 'retina-laser': retinaModel, mitral: mitralModel, 'septal-closure': septalModel, ...B2, ...B3, ...B4 };
 export const MODEL_IDS = new Set(Object.keys(BUILDERS));
 
 export function createModels({ env, hi, patch }) {
