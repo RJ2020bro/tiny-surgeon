@@ -1,7 +1,7 @@
 // Progress and settings kept in this browser only. Storage can be missing (private mode), so every access is guarded.
 const KEY = 'tiny-surgeon-v3';
 const SETTINGS = { sound: true, music: true, motion: true, coach: true, fps: false, difficulty: 'normal', sens: 'normal', hand: 'right', gfx: 'auto' };
-const blank = () => ({ stages: {}, daily: {}, ops: {}, finish: 'copper', tut: false, settings: { ...SETTINGS } });
+const blank = () => ({ stages: {}, daily: {}, ops: {}, finish: 'silk', tut: false, settings: { ...SETTINGS } });
 let data = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) data = Object.assign(blank(), JSON.parse(raw)); data.settings = Object.assign({ ...SETTINGS }, data.settings); } catch (e) { /* no storage */ }
 const write = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* no storage */ } };

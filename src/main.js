@@ -324,6 +324,9 @@ function setFinish(id) {
   const f = FINISHES.find((x) => x.id === id) || FINISHES[0]; botMat.color.setHex(f.color);
   if (!LITE) { botMat.metalness = f.metal; botMat.roughness = Math.min(1, f.rough / METAL_ROUGH_BASE); if (TIER.phys) botMat.iridescence = f.irid * 0.6; }
 }
+// 3.6: robots default to white silk (the research material), which reads clearly against red tissue; old saves on the
+// dark copper default move to silk once
+if (!Save.data.silkMoved) { if (Save.data.finish === 'copper') Save.setTop('finish', 'silk'); Save.setTop('silkMoved', true); }
 setFinish(Save.data.finish);
 const pickMat = new THREE.MeshPhongMaterial({ color: 0xf2b84a, emissive: 0x6a4008, specular: 0xffffff, shininess: 80, flatShading: true, side: THREE.DoubleSide });
 if (TIER.post) capGlints(pickMat);
@@ -867,25 +870,25 @@ function renderTitle() {
     el.innerHTML = `<span class="n">${i + 1}</span><span class="nm"><b></b><i></i></span><span class="sr"></span>`;
     el.querySelector('b').textContent = sg.name;
     el.querySelector('i').textContent = open ? `${sg.place} · ${sg.job}` : 'Locked';
-    el.querySelector('.sr').innerHTML = b ? '★'.repeat(b.stars) + `<em>${'★'.repeat(3 - b.stars)}</em>` : open ? 'Play' : '';
+    el.querySelector('.sr').innerHTML = b ? '★'.repeat(b.stars) + `<em>${'★'.repeat(3 - b.stars)}</em>` : open ? 'Play' : 'Locked';
     el.addEventListener('click', () => { Audio.start(); state.chain = false; state.daily = null; startStage(i); });
     list.appendChild(el);
   });
   const deepOpen = !!Save.best(1), dbest = Save.data.deep || 0, dr = document.createElement('button');
   dr.className = 'srow deep' + (deepOpen ? '' : ' locked'); dr.disabled = !deepOpen;
   dr.innerHTML = '<span class="n">∞</span><span class="nm"><b>Deep dive</b><i></i></span><span class="sr"></span>';
-  dr.querySelector('i').textContent = deepOpen ? 'Endless, faster every leg' : 'Clear Valves to unlock';
+  dr.querySelector('i').textContent = deepOpen ? 'Endless run' : 'After Valves';
   dr.querySelector('.sr').textContent = deepOpen ? (dbest ? `${dbest} mm` : 'Play') : '';
   dr.addEventListener('click', () => { Audio.start(); startDeep(); });
-  list.appendChild(dr);
   // Operating room: separate hands-on procedures, open from the start
+  const duo = document.createElement('div'); duo.className = 'duo'; duo.appendChild(dr);
   const orow = document.createElement('button');
-  orow.className = 'srow deep';
+  orow.className = 'srow deep or';
   orow.innerHTML = '<span class="n">+</span><span class="nm"><b>Operating room</b><i></i></span><span class="sr"></span>';
-  orow.querySelector('i').textContent = `${OPS.count} procedures: stitch, laser, clip, stent and more`;
+  orow.querySelector("i").textContent = `${OPS.count} procedures`;
   orow.querySelector('.sr').textContent = OPS.stars() ? `${OPS.stars()}★` : 'Play';
   orow.addEventListener('click', () => { Audio.start(); OPS.openList(); });
-  list.appendChild(orow);
+  duo.appendChild(orow); list.appendChild(duo);
   const all = STAGES.every((_, i) => Save.best(i));
   $('play').textContent = next < 0 ? (all ? 'Play all five' : 'Play') : next === 0 ? 'Start' : `Continue · ${STAGES[next].name}`;
   $('play').dataset.next = next < 0 ? 0 : next;

@@ -4,7 +4,8 @@ import * as THREE from 'three';
 // Folding shortens and twists it (the bistable snap is what the Fold button uses).
 // Shell finishes, unlocked with stars. Colour, metal and thin-film sheen only, so none of them needs a new shader.
 export const FINISHES = [
-  { id: 'copper', name: 'Copper', need: 0, color: 0x6a5a50, metal: 0.8, rough: 0.3, irid: 0.7, coil: 0xb87333 },
+  { id: 'silk', name: 'Silk', need: 0, color: 0xe9e3d8, metal: 0.08, rough: 0.34, irid: 0.8, coil: 0xd9cfbf },
+  { id: 'copper', name: 'Copper', need: 2, color: 0xc4845a, metal: 0.8, rough: 0.3, irid: 0.7, coil: 0xb87333 },
   { id: 'pearl', name: 'Pearl', need: 4, color: 0xd8d2c8, metal: 0.15, rough: 0.25, irid: 1.0, coil: 0xc9c2b4 },
   { id: 'carbon', name: 'Carbon', need: 8, color: 0x24262a, metal: 0.55, rough: 0.38, irid: 0.25, coil: 0x5ad1ff },
   { id: 'gold', name: 'Gold', need: 12, color: 0xc89a3c, metal: 1.0, rough: 0.22, irid: 0.2, coil: 0xf2d27a },

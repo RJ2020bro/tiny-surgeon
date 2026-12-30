@@ -8,6 +8,7 @@ import { W, H } from './kit.js';
 
 const CSS = `
 #ops .panel { width: min(560px, 100%); max-height: 100%; display: flex; flex-direction: column; padding-bottom: 0; }
+#ops .panel > :not(.olist) { flex-shrink: 0; }
 #ops .chips { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 10px; margin: 0 -2px; scrollbar-width: none; }
 #ops .chips::-webkit-scrollbar { display: none; }
 #ops .chip { flex: 0 0 auto; font: 600 13px/1 var(--sans); padding: 9px 12px; min-height: 36px; border-radius: 18px; color: var(--txt); box-shadow: inset 0 0 0 1px var(--line); }
@@ -35,7 +36,8 @@ const CSS = `
 #or .ometer .band { position: absolute; top: 0; bottom: 0; background: rgba(122,255,216,.3); border-left: 2px solid #7affd8; border-right: 2px solid #7affd8; }
 #or .ometer .fill { position: absolute; left: 0; top: 3px; bottom: 3px; background: var(--amber); }
 #or .ometer span { position: absolute; right: 6px; top: 0; font: 10px/14px var(--mono); color: #fff; text-shadow: 0 1px 2px #000; }
-#or .ohint { position: absolute; left: calc(14px + var(--sl)); right: calc(14px + var(--sr)); bottom: calc(86px + var(--sb)); text-align: center; font: 600 15px/1.35 var(--sans); text-shadow: 0 1px 6px #000, 0 0 2px #000; pointer-events: none; }
+#or .ohint { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(92vw, 440px); bottom: calc(90px + var(--sb)); text-align: center; font: 600 15px/1.35 var(--sans); padding: 9px 13px; border-radius: 3px; background: rgba(8,8,9,.78); pointer-events: none; }
+#or .ohint:empty { display: none; }
 #or .oacts { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px calc(12px + var(--sr)) calc(14px + var(--sb)) calc(12px + var(--sl)); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 body.lefty #or .oacts { justify-content: flex-start; }
 #or .oact { min-width: 76px; min-height: 58px; padding: 0 16px; border-radius: 29px; background: rgba(14,15,17,.86); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35); color: var(--txt); font: 800 18px/1 var(--disp); letter-spacing: .05em; text-transform: uppercase; touch-action: none; }
