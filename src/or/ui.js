@@ -49,6 +49,12 @@ body.lefty #or .oacts { justify-content: flex-start; }
 #or .ostep { transition: color .3s; } #or .ostep.new { color: #fff; }
 #or .osheet { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(5,5,5,.55); }
 #or .osheet.show { display: flex; }
+.odaily { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; text-align: left; padding: 12px 14px; margin: 2px 0 10px; border-radius: 4px; background: linear-gradient(135deg, rgba(255,190,90,.22), rgba(255,190,90,.06)); box-shadow: inset 0 0 0 1.5px var(--amber); color: var(--txt); }
+.odaily .k { font: 700 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+.odaily b { display: block; font: 800 22px/1.05 var(--disp); letter-spacing: .03em; text-transform: uppercase; margin-top: 4px; }
+.odaily i { display: block; font: 12px/1.3 var(--sans); font-style: normal; color: var(--dim); margin-top: 3px; }
+.odaily .ds { text-align: right; font: 700 13px/1.35 var(--mono); color: var(--amber); white-space: nowrap; }
+#or-share { display: none; } #or-res.daily #or-share { display: inline-flex; }
 `;
 
 const $ = (id) => document.getElementById(id);
@@ -63,6 +69,7 @@ export function initOps({ Save, Audio, onEnter, onExit, three = null }) {
   const list = el('section', 'ui'); list.id = 'ops';
   list.innerHTML = `<div class="panel"><div class="kicker" id="ops-k"></div><h2 class="rule">Operating room</h2>
     <p class="small" style="margin:6px 0 8px">${PROCS.length} procedures, each its own job with its own tools. Simplified, bloodless game versions.</p>
+    <button class="odaily" id="ops-daily"></button>
     <div class="chips" id="ops-chips"></div><div class="olist" id="ops-list"></div>
     <div class="btns"><button class="btn" id="ops-back">Back</button></div></div>`;
   document.body.appendChild(list);
@@ -77,7 +84,7 @@ export function initOps({ Save, Audio, onEnter, onExit, three = null }) {
     <div class="osheet" id="or-res"><div class="panel"><div class="kicker" id="or-rk"></div><h2 class="rule" id="or-rt"></h2>
       <div class="row"><div class="big" id="or-rs"></div><div class="of">of 100</div></div><span class="stars" id="or-rst"></span>
       <div class="small" id="or-rn"></div><div class="small" id="or-rb"></div>
-      <div class="btns"><button class="btn" id="or-next">Next procedure</button><button class="btn alt" id="or-retry">Retry</button><button class="btn alt" id="or-list">Procedures</button></div></div></div>`;
+      <div class="btns"><button class="btn" id="or-share">Share result</button><button class="btn" id="or-next">Next procedure</button><button class="btn alt" id="or-retry">Retry</button><button class="btn alt" id="or-list">Procedures</button></div></div></div>`;
   document.body.appendChild(ov);
   const cv = ov.querySelector('canvas'), g = cv.getContext('2d'), inp = ov.querySelector('.oin');
   // 3D staging is built on the first procedure, not at boot; any failure (or a lost GL context) falls back to 2D
@@ -90,12 +97,31 @@ export function initOps({ Save, Audio, onEnter, onExit, three = null }) {
   function drop3d() { use3d = false; o3d = null; ov.classList.remove('o3d'); cv.removeAttribute('style'); if (run) resize(); }
   const q = (s) => ov.querySelector(s);
 
+  // ---------- surgery of the day: everyone gets the same procedure, and the first try is the one that counts ----------
+  const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const dayPick = (key) => { let h = 2166136261; for (const c of 'or:' + key) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h % PROCS.length; };
+  const daily = () => Save.data.opsDaily || {};
+  const streak = () => { const D = daily(); let n = 0; const d = new Date(); if (!D[dayKey(d)]) d.setDate(d.getDate() - 1); while (D[dayKey(d)]) { n++; d.setDate(d.getDate() - 1); } return n; };
+  let dailyRun = false;
+  function renderDaily() {
+    const k = dayKey(), p = PROCS[dayPick(k)], done = daily()[k], st = streak(), btn = $('ops-daily');
+    btn.innerHTML = `<span><span class="k">Surgery of the day</span><b></b><i></i></span><span class="ds"></span>`;
+    btn.querySelector('b').textContent = p.name;
+    btn.querySelector('i').textContent = done ? 'Done for today. Retries are just for practice.' : 'Same surgery for everyone today. Your first try counts.';
+    btn.querySelector('.ds').innerHTML = (done ? `${done.score}/100<br>` : 'Play<br>') + (st ? `${st} day streak` : '');
+  }
+  function shareText() {
+    const k = dayKey(), d = daily()[k], p = PROCS[dayPick(k)];
+    return `Tiny Surgeon · Surgery of the day ${k}\n${p.name}: ${d.score}/100 ${'★'.repeat(d.stars)}${'☆'.repeat(3 - d.stars)}\nStreak: ${streak()} day${streak() === 1 ? '' : 's'}`;
+  }
+
   let spec = 'all', run = null, idx = 0, attempt = 1, raf = 0, last = 0, acc = 0, paused = false, resT = 0, popT = 0, actKey = '';
   const raw = { down: false, x: 0, y: 0, act: null, held: {} };
   let scale = 1, ox = 0, oy = 0, dpr = 1;
 
   // ---------- list ----------
   function renderList() {
+    renderDaily();
     const tot = PROCS.reduce((a, p) => a + ((Save.ops(p.id) || {}).stars || 0), 0);
     $('ops-k').textContent = `${tot} of ${PROCS.length * 3} stars`;
     const chips = $('ops-chips'); chips.innerHTML = '';
@@ -112,13 +138,14 @@ export function initOps({ Save, Audio, onEnter, onExit, three = null }) {
         const b = Save.ops(p.id), row = el('button', 'orow');
         row.innerHTML = `<span><b></b><i></i></span><span class="os">${b ? '★'.repeat(b.stars) + `<em>${'★'.repeat(3 - b.stars)}</em>` : 'Play'}<small>${'●'.repeat(p.diff)}${'○'.repeat(3 - p.diff)}</small></span>`;
         row.querySelector('b').textContent = p.name; row.querySelector('i').textContent = p.goal;
-        row.addEventListener('click', () => { Audio.start(); start(PROCS.indexOf(p)); });
+        row.addEventListener('click', () => { Audio.start(); dailyRun = false; start(PROCS.indexOf(p)); });
         box.appendChild(row);
       }
     }
   }
   function openList() { onEnter(); renderList(); list.classList.add('show'); ov.classList.remove('show'); stopLoop(); }
   $('ops-back').addEventListener('click', () => { list.classList.remove('show'); onExit(); });
+  $('ops-daily').addEventListener('click', () => { Audio.start(); dailyRun = true; start(dayPick(dayKey())); });
 
   // ---------- run ----------
   function start(i) {
@@ -191,14 +218,22 @@ export function initOps({ Save, Audio, onEnter, onExit, three = null }) {
   function results() {
     const r = run.result, def = run.def, prev = Save.ops(def.id);
     Save.recordOps(def.id, r.score, r.stars);
-    q('#or-rk').textContent = SPECIALTIES.find((s) => s.id === def.spec).name;
+    const isDaily = dailyRun && idx === dayPick(dayKey()), dk = dayKey(), D = { ...daily() };
+    if (isDaily && !D[dk]) { D[dk] = { score: r.score, stars: r.stars }; Save.setTop('opsDaily', D); }
+    q('#or-res').classList.toggle('daily', isDaily);
+    q('#or-rk').textContent = isDaily ? `Surgery of the day · ${streak()} day streak` : SPECIALTIES.find((s) => s.id === def.spec).name;
     q('#or-rt').textContent = r.fail ? 'Complication' : r.stars ? 'Procedure complete' : 'Not quite';
     q('#or-rs').textContent = r.score; q('#or-rst').innerHTML = starRow(r.stars); q('#or-rn').textContent = r.note;
     q('#or-rb').textContent = prev && prev.best > r.score ? `Best ${prev.best}` : prev && prev.best === r.score ? '' : 'New best';
     q('#or-next').style.display = idx < PROCS.length - 1 ? '' : 'none';
     q('#or-res').classList.add('show');
   }
-  q('#or-next').addEventListener('click', () => start(Math.min(PROCS.length - 1, idx + 1)));
+  q('#or-next').addEventListener('click', () => { dailyRun = false; start(Math.min(PROCS.length - 1, idx + 1)); });
+  q('#or-share').addEventListener('click', async () => {
+    const text = shareText(), b = q('#or-share');
+    try { if (navigator.share) { await navigator.share({ text }); return; } await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (_) { b.textContent = 'Copy failed'; }
+    setTimeout(() => { b.textContent = 'Share result'; }, 1800);
+  });
   q('#or-retry').addEventListener('click', () => start(idx));
   q('#or-list').addEventListener('click', () => { run = null; openList(); });
   const pause = (p) => { if (!run || run.done) return; paused = p; q('#or-pause').classList.toggle('show', p); for (const k of Object.keys(raw.held)) raw.held[k] = false; raw.down = false; pid = null; upLate = false; if (!p) last = performance.now(); };
