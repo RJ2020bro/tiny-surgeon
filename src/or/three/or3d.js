@@ -20,9 +20,9 @@ const IMAGING = new Set(['xray', 'ct', 'ultra', 'mri']);
 // per view: camera tilt (deg), surface shape and light. bowl < 0 pushes the field centre away (a lumen), dome > 0
 // brings it closer (an eye, an organ); relief scales how far the art stands up.
 const VIEWS = {
-  scope: { tilt: 0, bowl: -520, dome: 0, relief: 16, micro: 0.45, rough: 0.34, coat: 1, light: 'scope', bg: 0x020101 },
-  micro: { tilt: 11, bowl: 0, dome: 46, relief: 9, micro: 0.25, rough: 0.42, coat: 0.6, light: 'coax', bg: 0x070906 },
-  open: { tilt: 15, bowl: 0, dome: 18, relief: 11, micro: 0.3, rough: 0.5, coat: 0.35, light: 'lamp', bg: 0x0d2a2c },
+  scope: { tilt: 0, bowl: -520, dome: 0, relief: 30, micro: 0.45, rough: 0.34, coat: 1, light: 'scope', bg: 0x020101 },
+  micro: { tilt: 17, bowl: 0, dome: 70, relief: 22, micro: 0.25, rough: 0.42, coat: 0.6, light: 'coax', bg: 0x070906 },
+  open: { tilt: 22, bowl: 0, dome: 26, relief: 22, micro: 0.3, rough: 0.5, coat: 0.35, light: 'lamp', bg: 0x0d2a2c },
   xray: { tilt: 9, bowl: 0, dome: 0, relief: 5, micro: 0, rough: 0.6, coat: 1, light: 'display', bg: 0x050505, emis: 0.95 },
   ct: { tilt: 9, bowl: 0, dome: 0, relief: 5, micro: 0, rough: 0.6, coat: 1, light: 'display', bg: 0x050505, emis: 1.0 },
   ultra: { tilt: 9, bowl: 0, dome: 0, relief: 6, micro: 0, rough: 0.6, coat: 1, light: 'display', bg: 0x030303, emis: 1.15 },
@@ -70,7 +70,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   const bgG = bgC.getContext('2d'), prG = prC.getContext('2d');
   // small copies of the live layer for height: shading reads a half-size one, vertex displacement a tiny one (no
   // per-frame mipmaps of the full layer needed)
-  const hmC = mkCanvas(W / 2, H / 2), hsC = mkCanvas(64, 114), hmG = hmC.getContext('2d'), hsG = hsC.getContext('2d');
+    const hmC = mkCanvas(W / 2, H / 2), hsC = mkCanvas(64, 114), hmG = hmC.getContext('2d'), hsG = hsC.getContext('2d');
   const tex = (c, mips, srgb = true) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = mips; t.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.premultiplyAlpha = true; return t; };
   const bgT = tex(bgC, true), prT = tex(prC, false), hmT = tex(hmC, false, false), hsT = tex(hsC, false, false);
   const tm = makeTissueMaps('mucosa', hi ? 512 : 256);
@@ -241,8 +241,8 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   // light pose follows the tool a little (the scope light is on the lens; the lamp stays overhead)
   function placeLights(fx, fy) {
     const c = ref.position;
-    if (V.light === 'scope' || V.light === 'coax') { key.position.set(c.x + 40, c.y - 60, c.z); key.target.position.set((fx - W / 2) * 0.2, (H / 2 - fy) * 0.2, 0); }
-    else if (V.light === 'lamp') { key.position.set(-260, 520, 1500); key.target.position.set(0, 0, 0); }
+    if (V.light === 'scope' || V.light === 'coax') { key.position.set(c.x - 320, c.y + 260, c.z * 0.85); /* raking from the upper left so relief reads as depth */ key.target.position.set((fx - W / 2) * 0.2, (H / 2 - fy) * 0.2, 0); }
+    else if (V.light === 'lamp') { key.position.set(-520, 640, 1250); key.target.position.set(0, 0, 0); }
     else { key.position.set(200, 300, 1600); key.target.position.set(0, 0, 0); }
     key.shadow.camera.near = 300; key.shadow.camera.far = c.length() * 2.5;
   }

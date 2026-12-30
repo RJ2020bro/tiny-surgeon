@@ -38,6 +38,8 @@ Every procedure scores 0 to 100 (stars at 40, 70 and 90), and some steps can end
 
 **Deep dive** (unlocks after Valves): endless legs built from a random seed, each faster and busier, with fewer spare robots. Your score is how far the swarm gets.
 
+**Research mode** (Research on the menu): one unit from the swarm on a press. Fill its liquid core, hold or free its ends, and press it to see if it could hold a collapsing artery open. The numbers come from the Kresling swarm research's computer simulation (ends held, a full core makes the unit about 17x stiffer); no physical robot has been built or tested yet.
+
 ## Options
 
 Difficulty (Relaxed, Normal, Hard), steering speed, formation buttons on the left or right, graphics (Auto, Sharp, Battery), sound, music, camera shake, tips, and a frame-rate readout. There's also a daily challenge with a twist and robot finishes that unlock with stars.

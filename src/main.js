@@ -7,6 +7,7 @@ import { makeCellNormalMap, makeMetalMaps, METAL_ROUGH_BASE } from './textures.j
 import { pickTier, makeGovernor, sessionStore } from './quality.js';
 import { createPost, createValveMirror, floatTargetsSupported } from './gfx.js';
 import { FINISHES, kreslingShellGeometry } from './robot.js';
+import { createLab } from './lab.js';
 import { Audio } from './audio.js';
 import { Save } from './save.js';
 import { drawAngio } from './angio.js';
@@ -754,7 +755,7 @@ let hintTimer = 0;
 function hint(text, dur = 4) { const el = $('hint'); el.textContent = text; el.classList.add('show'); clearTimeout(hintTimer); hintTimer = setTimeout(() => el.classList.remove('show'), dur * 1000); }
 
 // ---------- screens ----------
-const SCREENS = ['title', 'card', 'end', 'science', 'settings', 'paused', 'garage'];
+const SCREENS = ['title', 'card', 'end', 'science', 'settings', 'paused', 'garage', 'lab'];
 // the Operating room draws its own 2D overlay; the 3D scene stops drawing while it's open
 const OPS = initOps({ Save, Audio,
   onEnter: () => { state.mode = 'ops'; show('ops'); },
@@ -928,8 +929,34 @@ on('share', async () => {
   try { if (navigator.share) { await navigator.share({ text: state.shareText, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(`${state.shareText} ${url}`); $('share').textContent = 'Copied'; } catch (e) { $('share').textContent = 'Could not copy'; }
 });
-on('sci-open', () => show('science'));
-on('sci-close', () => show('title'));
+on('sci-close', () => { if (sciFromLab) { sciFromLab = false; openLab(); } else show('title'); });
+// Research mode: one unit on a press, numbers from the research simulation (src/lab.js)
+let lab = null, labPress = false, sciFromLab = false;
+function openLab() {
+  if (!lab) lab = createLab({ envTex, lite: LITE });
+  state.mode = 'lab'; show('lab'); renderLab(); labSize();
+}
+function labSize() { if (lab) lab.resize(innerWidth, innerHeight, document.querySelector('.labpanel').offsetHeight, document.querySelector('.labtop').offsetHeight); }
+function renderLab() {
+  for (const b of document.querySelectorAll('#lab-fill button')) b.classList.toggle('on', +b.dataset.v === lab.st.fill);
+  for (const b of document.querySelectorAll('#lab-held button')) b.classList.toggle('on', (b.dataset.v === '1') === lab.st.held);
+}
+on('lab-open', () => { Audio.start(); openLab(); });
+on('lab-close', () => { labPress = false; toTitle(); });
+on('sci-open', () => { sciFromLab = true; show('science'); });
+for (const b of document.querySelectorAll('#lab-fill button')) b.addEventListener('click', () => { lab.st.fill = +b.dataset.v; Audio.snap(0.4); renderLab(); });
+for (const b of document.querySelectorAll('#lab-held button')) b.addEventListener('click', () => { lab.st.held = b.dataset.v === '1'; Audio.snap(0.4); renderLab(); });
+{ const pb = $('lab-press'), up = () => { labPress = false; pb.classList.remove('down'); };
+  pb.addEventListener('pointerdown', (e) => { e.preventDefault(); labPress = true; pb.classList.add('down'); Audio.bump(); try { pb.setPointerCapture(e.pointerId); } catch (_) { /* ok */ } });
+  pb.addEventListener('pointerup', up); pb.addEventListener('pointercancel', up); pb.addEventListener('lostpointercapture', up); }
+function labFrame(dt) {
+  const r = lab.frame(dt, labPress);
+  $('lab-k').textContent = `${r.k.toFixed(r.k < 2 ? 1 : 0)}×`;
+  const v = $('lab-verdict');
+  const txt = !labPress && r.strain < 0.01 ? 'Hold Press to test' : r.holds ? 'Holds the wall open' : 'Wall would crush it';
+  if (v.textContent !== txt) { v.textContent = txt; v.className = r.strain < 0.01 && !labPress ? '' : r.holds ? 'ok' : 'bad'; }
+  renderWith(lab.scene, lab.camera, dt);
+}
 on('settings-open', () => { renderSettings(); show('settings'); });
 on('settings-close', () => show('title'));
 on('garage-open', () => { renderGarage(); show('garage'); });
@@ -1057,7 +1084,7 @@ function resize() {
   if (post) post.setSize(w, h, renderer.getPixelRatio()); // render targets are freed and reallocated at the new size
   if (valveMirror) valveMirror.setSize();
 }
-addEventListener('resize', () => { resize(); if (titleOn) renderTitle(); });
+addEventListener('resize', () => { resize(); if (titleOn) renderTitle(); labSize(); });
 if (document.fonts) document.fonts.ready.then(() => { if (titleOn) renderTitle(); });
 
 // Compile every program the game can draw with while the loading screen is up. Instanced things (cells, platelets,
@@ -1088,6 +1115,7 @@ function loop(now) {
   GOV.frame(raw, { visible: !document.hidden, active: state.mode === 'play' || (state.mode === 'ops' && OPS.busy()), idle: prevIdle, valveNear });
   Audio.update(state, S);
   prevIdle = false;
+  if (state.mode === 'lab' && lab) { labFrame(dt); return; }
   if (state.mode === 'ops') { prevIdle = !OPS.busy(); return; } // the Operating room draws on its own loop; the story scene sleeps
   if (titleOn) { if (titleSince++ > 40 && titleSince % 30) { prevIdle = true; return; } } else titleSince = 0;
   if (state.mode !== 'paused') {

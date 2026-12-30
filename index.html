@@ -186,6 +186,17 @@
   @media (max-height: 620px) and (orientation: portrait) { #title .tag { display: none; } .srow { min-height: 44px; padding: 6px 10px 6px 8px; } .srow i { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .twrap { gap: 10px; } }
   .srow { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px 9px 10px; min-height: 54px; background: rgba(214,212,205,.95); color: var(--ink); text-align: left; border-radius: 3px; box-shadow: 0 1px 0 rgba(15,16,18,.2); }
   .srow .nm { min-width: 0; } .srow { flex-shrink: 0; } .srow i { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #lab { position: fixed; inset: 0; display: none; pointer-events: none; z-index: 5; }
+  #lab.show { display: block; } #lab > * { pointer-events: auto; }
+  .labtop { position: absolute; top: 0; left: 0; right: 0; padding: calc(14px + var(--st)) calc(18px + var(--sr)) 18px calc(18px + var(--sl)); background: linear-gradient(rgba(8,8,9,.9), rgba(8,8,9,0)); }
+  .labtop h2 { margin: 2px 0 4px; } .labtop p { margin: 0; color: var(--dim); font-size: 13px; max-width: 40ch; }
+  .labpanel { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px calc(18px + var(--sr)) calc(14px + var(--sb)) calc(18px + var(--sl)); background: rgba(12,13,15,.94); display: grid; gap: 10px; max-width: 560px; margin: 0 auto; border-top: 1px solid var(--line); }
+  .labread { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+  .labread b { font: 600 44px/1 var(--mono); color: var(--txt); display: block; } .labread span { font-size: 13px; color: var(--dim); }
+  #lab-verdict { font: 800 17px/1.1 var(--disp); letter-spacing: .04em; text-transform: uppercase; text-align: right; max-width: 15ch; }
+  #lab-verdict.ok { color: #7affd8; } #lab-verdict.bad { color: #ff8a7a; }
+  #lab-press { width: 100%; min-height: 54px; touch-action: none; } #lab-press.down { background: var(--amber); }
+  .labpanel .small { margin: 0; } .labpanel .btns { margin: 0; }
   .srow.locked .sr { color: #6a6b6f; letter-spacing: 0; } .srow.locked { min-height: 44px; padding-top: 5px; padding-bottom: 5px; } .srow.locked i { display: none; } .duo .srow.locked i { display: block; }
   @media (max-height: 700px) and (orientation: portrait) { .srow { min-height: 46px; padding-top: 6px; padding-bottom: 6px; } .srow.locked { min-height: 38px; } .stages { gap: 5px; } }
   @media (max-height: 600px) and (orientation: portrait) { #title h1 { font-size: 46px; } .srow.locked { min-height: 34px; padding-top: 3px; padding-bottom: 3px; } }
@@ -258,7 +269,7 @@
     <header class="brand"><h1>Tiny Surgeon</h1><p class="tag">Guide a swarm of origami robots through the body. Change formation to get past what's in the way.</p></header>
     <div id="stages" class="stages"></div>
     <div class="dock"><button id="play" class="go">Start</button><button id="daily" class="daily"><b>Daily</b><span></span></button></div>
-    <nav class="links"><button id="garage-open">Robots</button><button id="sci-open">Science</button><button id="settings-open">Settings</button></nav>
+    <nav class="links"><button id="garage-open">Robots</button><button id="lab-open">Research</button><button id="settings-open">Settings</button></nav>
   </div>
 </section>
 
@@ -359,6 +370,17 @@
       <label>Show frame rate <input type="checkbox" id="set-fps"></label>
     </div>
     <div class="btns"><button id="settings-close" class="btn">Done</button><button id="set-reset" class="btn alt">Clear progress</button></div>
+  </div>
+</section>
+
+<section id="lab">
+  <div class="labtop"><div class="kicker">Research mode</div><h2>Test one robot</h2><p>Can one unit hold a collapsing artery open? Numbers from the research simulation; no real robot is built yet.</p></div>
+  <div class="labpanel">
+    <div class="labread"><div><b id="lab-k">17×</b><span>stiffer than an empty unit</span></div><div id="lab-verdict"></div></div>
+    <div class="sg"><span>Liquid core</span><div class="seg" id="lab-fill"><button data-v="0">Empty</button><button data-v="0.5">Half</button><button data-v="1">Full</button></div></div>
+    <div class="sg"><span>Ends</span><div class="seg" id="lab-held"><button data-v="1">Held</button><button data-v="0">Free</button></div></div>
+    <button id="lab-press" class="btn">Hold to press</button>
+    <div class="btns"><button id="lab-close" class="btn alt">Back</button><button id="sci-open" class="btn alt">The science</button></div>
   </div>
 </section>
 
