@@ -256,7 +256,7 @@ export const HEART = [
     },
     draw(R, g, D) {
       const s = R.s; g.lineCap = 'round';
-      g.strokeStyle = '#101010'; g.lineWidth = 18; D.poly(g, s.pts, false); g.stroke(); g.strokeStyle = 'rgba(230,230,230,.5)'; g.lineWidth = 2; D.poly(g, s.pts, false); g.stroke();
+      if (!D.R3.solid) { g.strokeStyle = '#101010'; g.lineWidth = 18; D.poly(g, s.pts, false); g.stroke(); g.strokeStyle = 'rgba(230,230,230,.5)'; g.lineWidth = 2; D.poly(g, s.pts, false); g.stroke(); }
       for (const sp of s.spots) { const [x, y] = pointAt(s.pts, sp.u); if (sp.done) { g.fillStyle = 'rgba(30,30,30,.9)'; g.beginPath(); g.arc(x, y, 22, 0, TAU); g.fill(); g.strokeStyle = 'rgba(220,220,220,.35)'; g.stroke(); } else D.ring(g, x, y, 9, D.C.amber, 2); }
       for (let i = 0; i < 50; i++) { const v = s.seg[i]; if (v < 0) continue; const a = pointAt(s.pts, i / 50), b = pointAt(s.pts, (i + 1) / 50); g.strokeStyle = v < 14 ? '#ff6a3a' : v > 60 ? '#6a6a6a' : D.C.amber; g.lineWidth = 6; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
       if (R.step === 1) { const [x, y, a] = pointAt(s.pts, s.u); D.laser(g, x, y, a - Math.PI / 2, R.I && R.I.down); }
@@ -291,8 +291,8 @@ export const HEART = [
     },
     draw(R, g, D) {
       const s = R.s;
-      D.blob(g, [[90, 200], [270, 200], [300, 320], [240, 480], [120, 480], [60, 320]], 'rgba(160,150,150,.35)', 'rgba(220,220,220,.3)');
-      g.strokeStyle = 'rgba(220,220,220,.5)'; g.lineWidth = 3; g.beginPath(); g.ellipse(s.cx, s.cy, s.rx, s.ry, 0, 0, TAU); g.stroke();
+      if (!D.R3.solid) { D.blob(g, [[90, 200], [270, 200], [300, 320], [240, 480], [120, 480], [60, 320]], 'rgba(160,150,150,.35)', 'rgba(220,220,220,.3)'); }
+      if (!D.R3.solid) { g.strokeStyle = 'rgba(220,220,220,.5)'; g.lineWidth = 3; g.beginPath(); g.ellipse(s.cx, s.cy, s.rx, s.ry, 0, 0, TAU); g.stroke(); }
       const [nx, ny] = this.ringPt(R, s.node); D.ring(g, nx, ny, 12, '#7ab0ff', 2, [3, 3]); D.label(g, 'normal wiring', nx, ny + (ny > s.cy ? 22 : -22), '#9cc4ff', 10);
       for (const p of s.probes) { const [x, y] = this.ringPt(R, p.a), k = clamp(1 - p.ms / 120, 0, 1); D.dot(g, x, y, 7, `rgb(${Math.round(60 + 195 * k)},${Math.round(90 + 40 * (1 - Math.abs(k - 0.5) * 2))},${Math.round(255 - 215 * k)})`); D.label(g, p.ms + '', x, y - 14, D.C.txt, 10); }
       if (s.at !== null) { const [x, y] = this.ringPt(R, s.at); D.crosshair(g, x, y, 12); if (s.burn > 0) D.glow(g, x, y, 10 + s.burn * 8, 'rgba(255,160,60,'); }

@@ -36,11 +36,11 @@ export const LUNG = [
     },
     draw(R, g, D) {
       const s = R.s, ph = this.phase(R);
-      g.fillStyle = '#5a5b5f'; g.beginPath(); g.ellipse(CX, CY, 152, 150, 0, 0, TAU); g.fill();
+      if (!D.R3.solid) { g.fillStyle = '#5a5b5f'; g.beginPath(); g.ellipse(CX, CY, 152, 150, 0, 0, TAU); g.fill();
       for (const sd of [-1, 1]) { g.fillStyle = '#1b1c1e'; g.beginPath(); g.ellipse(CX + sd * 64, CY + 6, 62, 120, 0, 0, TAU); g.fill(); }
       g.fillStyle = '#8a8b8f'; g.beginPath(); g.ellipse(CX - 8, CY + 30, 34, 40, 0, 0, TAU); g.fill();
       for (const r of s.ribs) for (const sd of [-1, 1]) { g.fillStyle = '#e6e6e6'; g.beginPath(); g.ellipse(CX + sd * 138, r.y, 12, 8, 0, 0, TAU); g.fill(); }
-      g.fillStyle = '#bfc0c4'; g.beginPath(); g.arc(s.nod.x, this.nodY(R), 13, 0, TAU); g.fill();
+      g.fillStyle = '#bfc0c4'; g.beginPath(); g.arc(s.nod.x, this.nodY(R), 13, 0, TAU); g.fill(); }
       if (s.entry) { const L = R.step === 0 ? 240 : s.depth; g.strokeStyle = R.step === 0 ? 'rgba(242,169,0,.6)' : '#fff'; g.lineWidth = R.step === 0 ? 1.5 : 2.5; if (R.step === 0) g.setLineDash([5, 4]); g.beginPath(); g.moveTo(...s.entry); g.lineTo(s.entry[0] + Math.cos(s.ang) * L, s.entry[1] + Math.sin(s.ang) * L); g.stroke(); g.setLineDash([]); }
       if (R.step === 1) D.label(g, ph === 'hold' ? 'HOLD' : ph === 'in' ? 'breathing in' : 'breathing out', CX, 150, ph === 'hold' ? D.C.ok : D.C.bad, 16);
     },

@@ -26,7 +26,7 @@ export const CANCER = [
     },
     draw(R, g, D) {
       const s = R.s, G = s.G;
-      g.fillStyle = '#4a4a4a'; D.smoothPoly(g, s.pr); g.fill(); g.strokeStyle = '#ff9a5a'; g.lineWidth = 1.5; g.setLineDash([4, 3]); D.smoothPoly(g, s.pr); g.stroke(); g.setLineDash([]);
+      if (!D.R3.solid) { g.fillStyle = '#4a4a4a'; D.smoothPoly(g, s.pr); g.fill(); } g.strokeStyle = '#ff9a5a'; g.lineWidth = 1.5; g.setLineDash([4, 3]); D.smoothPoly(g, s.pr); g.stroke(); g.setLineDash([]);
       if (!s.vis || s.dirty !== false || (R.t * 10 | 0) % 3 === 0) { s.vis = true; for (let k = 0; k < G.n * G.n; k++) G.v[k] = this.dose(R, G.cx(k), G.cy(k)); }
       D.drawGrid(g, G, (v) => (v < 0.3 ? [0, 0, 0, 0] : v < 1 ? [80, 160, 255, Math.floor(v * 110)] : v < 1.6 ? [120, 255, 160, 120] : [255, 120, 80, 150]));
       D.ring(g, s.ure.x, s.ure.y, s.ure.r, '#e0e0e0', 2); D.label(g, 'urine tube', s.ure.x, s.ure.y - 20, '#ddd', 9);
@@ -69,10 +69,10 @@ export const CANCER = [
     },
     draw(R, g, D) {
       const s = R.s;
-      g.fillStyle = '#5a5a5a'; g.beginPath(); g.ellipse(CX, CY + 40, 170, 150, 0, 0, TAU); g.fill();
-      g.strokeStyle = '#1a1a1a'; g.lineWidth = 12; g.lineCap = 'round'; g.beginPath(); g.moveTo(...s.duct[0]); g.lineTo(...s.duct[1]); g.stroke(); D.label(g, 'bile duct', s.duct[0][0], s.duct[0][1] - 12, '#ddd', 9);
-      g.fillStyle = '#141414'; g.beginPath(); g.arc(s.ves.x, s.ves.y, s.ves.r, 0, TAU); g.fill(); D.label(g, 'vein (cools)', s.ves.x, s.ves.y + s.ves.r + 12, '#ccc', 9);
-      g.fillStyle = '#8a8a8a'; D.smoothPoly(g, s.tum); g.fill(); g.strokeStyle = 'rgba(255,200,120,.5)'; g.setLineDash([3, 3]); g.lineWidth = 1; { const r2 = s.tum.map(([x, y]) => [s.tc.x + (x - s.tc.x) * 1.28, s.tc.y + (y - s.tc.y) * 1.28]); D.smoothPoly(g, r2); g.stroke(); } g.setLineDash([]);
+      if (!D.R3.solid) { g.fillStyle = '#5a5a5a'; g.beginPath(); g.ellipse(CX, CY + 40, 170, 150, 0, 0, TAU); g.fill();
+      g.strokeStyle = '#1a1a1a'; g.lineWidth = 12; g.lineCap = 'round'; g.beginPath(); g.moveTo(...s.duct[0]); g.lineTo(...s.duct[1]); g.stroke(); } D.label(g, 'bile duct', s.duct[0][0], s.duct[0][1] - 12, '#ddd', 9);
+      if (!D.R3.solid) { g.fillStyle = '#141414'; g.beginPath(); g.arc(s.ves.x, s.ves.y, s.ves.r, 0, TAU); g.fill(); } D.label(g, 'vein (cools)', s.ves.x, s.ves.y + s.ves.r + 12, '#ccc', 9);
+      if (!D.R3.solid) { g.fillStyle = '#8a8a8a'; D.smoothPoly(g, s.tum); g.fill(); } g.strokeStyle = 'rgba(255,200,120,.5)'; g.setLineDash([3, 3]); g.lineWidth = 1; { const r2 = s.tum.map(([x, y]) => [s.tc.x + (x - s.tc.x) * 1.28, s.tc.y + (y - s.tc.y) * 1.28]); D.smoothPoly(g, r2); g.stroke(); } g.setLineDash([]);
       s.n.forEach((n, i) => { if (!n) return; const a = Math.atan2(n.y - s.entry[1], n.x - s.entry[0]); g.save(); g.translate(n.x - Math.cos(a) * 14, n.y - Math.sin(a) * 14); g.rotate(a); g.fillStyle = R.step === 1 ? `rgba(255,120,40,${0.3 + 0.3 * Math.sin(R.t * 8)})` : 'rgba(255,150,60,.25)'; g.beginPath(); g.ellipse(0, 0, 38, 26, 0, 0, TAU); g.fill(); g.strokeStyle = i === s.sel && R.step === 0 ? D.C.amber : 'rgba(255,170,90,.7)'; g.lineWidth = 2; g.stroke(); g.restore();
         g.strokeStyle = '#eee'; g.lineWidth = 2; g.beginPath(); g.moveTo(...s.entry); g.lineTo(n.x, n.y); g.stroke(); D.label(g, String(i + 1), n.x + 10, n.y + 10, '#fff', 10); });
     },
@@ -110,9 +110,9 @@ export const CANCER = [
     },
     draw(R, g, D) {
       const s = R.s, pul = 1 + 0.15 * Math.max(0, Math.sin(R.t * 7));
-      g.fillStyle = '#585858'; g.fillRect(20, 150, 320, 380);
+      if (!D.R3.solid) { g.fillStyle = '#585858'; g.fillRect(20, 150, 320, 380);
       g.fillStyle = '#2a2a2a'; g.beginPath(); g.ellipse(s.nd.x, s.nd.y, s.nd.rx, s.nd.ry, 0, 0, TAU); g.fill(); g.fillStyle = '#6a6a6a'; g.beginPath(); g.ellipse(s.nd.x + 4, s.nd.y - 2, s.nd.rx * 0.4, s.nd.ry * 0.4, 0, 0, TAU); g.fill();
-      g.fillStyle = '#0a0a0a'; g.beginPath(); g.arc(s.art.x, s.art.y, s.art.r * pul, 0, TAU); g.fill(); g.strokeStyle = 'rgba(255,90,90,.6)'; g.lineWidth = 2; g.stroke();
+      g.fillStyle = '#0a0a0a'; g.beginPath(); g.arc(s.art.x, s.art.y, s.art.r * pul, 0, TAU); g.fill(); } g.beginPath(); g.arc(s.art.x, s.art.y, s.art.r * pul, 0, TAU); g.strokeStyle = 'rgba(255,90,90,.6)'; g.lineWidth = 2; g.stroke();
       g.strokeStyle = '#f0f0f0'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(...s.entry); g.lineTo(...s.tip); g.stroke(); D.glow(g, s.tip[0], s.tip[1], 7, 'rgba(255,255,255,');
     },
     bot(R, t) {

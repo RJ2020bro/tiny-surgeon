@@ -327,10 +327,11 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       prG.setTransform(1, 0, 0, 1, 0, 0); prG.clearRect(0, 0, TEXW, TEXH); prG.setTransform(S, 0, 0, S, 0, 0);
       if (ovG) { ovG.setTransform(1, 0, 0, 1, 0, 0); ovG.clearRect(0, 0, ovC.width, ovC.height); }
       const R3 = D.R3; R3.on = true; R3.S = S; R3.ov = ovG; R3.ovS = ovS; R3.tools.length = 0; R3.glows.length = 0;
+      R3.solid = !!(curModel && curModel.solid); // the model draws the procedure's static anatomy itself
       prG.save(); D.clipField(prG, def.view);
       def.draw(R, prG, D);
       prG.restore();
-      R3.on = false;
+      R3.on = false; R3.solid = false;
       if (curModel) { if (!curModel.keep) { prG.setTransform(1, 0, 0, 1, 0, 0); prG.clearRect(0, 0, TEXW, TEXH); } curModel.update(R, dt); }
       if (ovG) { ovG.setTransform(ovS, 0, 0, ovS, 0, 0); if (curModel && curModel.guides) { ovG.save(); curModel.guides(R, ovG, D); ovG.restore(); } D.readouts(ovG, R, def.view); if (R.I && R.I.down && R.offset) D.lead(ovG, R.I); }
       hmG.clearRect(0, 0, hmC.width, hmC.height); hmG.drawImage(prC, 0, 0, hmC.width, hmC.height); hmT.needsUpdate = true;

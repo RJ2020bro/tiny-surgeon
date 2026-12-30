@@ -10,26 +10,38 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 const L = (x, y, z = 0) => new THREE.Vector3(x, -y, z);
 const TAU = Math.PI * 2;
 
-// a = overall density, rim = how much the cortex shows at the silhouette
-function attM(K, a, rim = 1, cortexPow = 2.2) {
+// a = overall density, rim = how much the cortex shows at the silhouette. mode 'mult' darkens the film by the
+// attenuation (radiographs, dark fluid on scans); 'screen' brightens it by the same amount (bright tissue on CT, MRI
+// and ultrasound), tinted
+export function attM(K, a, rim = 1, cortexPow = 2.2, mode = 'mult', tint = [1, 1, 1], clip = '') {
   const m = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, depthTest: false, side: THREE.FrontSide });
-  m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.DstColorFactor; m.blendDst = THREE.ZeroFactor;
+  m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation;
+  if (mode === 'mult') { m.blendSrc = THREE.DstColorFactor; m.blendDst = THREE.ZeroFactor; } else { m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; } // bright tissue adds light (the film can be HDR, so no screen blend)
+  const out = mode === 'mult' ? 'vec3(exp(-t))' : `(1.0 - exp(-t)) * vec3(${tint.map((v) => v.toFixed(3)).join(', ')})`;
+  // scan windows: the ultrasound fan and the MRI field, in design coordinates; ultrasound also gets its speckle
+  const clipGL = clip === 'fan' ? `{ float e = (vDP.y - 110.0) * 0.3268; if (vDP.y < 110.0 || vDP.x < 150.0 - e || vDP.x > 210.0 + e || vDP.y > 520.0 + 30.0 * (1.0 - pow((vDP.x - 180.0) / 164.0, 2.0))) discard;
+      vec2 c = floor(vDP * vec2(0.9, 2.2)); float h = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); t *= 0.45 + 1.1 * h; }`
+    : clip === 'mri' ? 'if (vDP.x < 18.0 || vDP.x > 342.0 || vDP.y < 140.0 || vDP.y > 520.0) discard;' : '';
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float thick; varying vec3 vAN; varying vec3 vAV; varying float vTh;')
-      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvAN = normalize(normalMatrix * objectNormal); vAV = -mvPosition.xyz; vTh = thick;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float thick; varying vec3 vAN; varying vec3 vAV; varying float vTh; varying vec2 vDP2;')
+      .replace('#include <fog_vertex>', `#include <fog_vertex>\nvAN = normalize(normalMatrix * objectNormal); vAV = -mvPosition.xyz; vTh = thick; { vec4 wq = modelMatrix * vec4(transformed, 1.0); vDP2 = vec2(wq.x + 180.0, 320.0 - wq.y); }`);
     if (!sh.vertexShader.includes('vec3 objectNormal')) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', 'vec3 objectNormal = vec3(normal);\n#include <begin_vertex>');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAN; varying vec3 vAV; varying float vTh;')
-      .replace('#include <dithering_fragment>', `{ float ndv = clamp(abs(dot(normalize(vAN), normalize(vAV))), 0.0, 1.0);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAN; varying vec3 vAV; varying float vTh; varying vec2 vDP2;')
+      .replace('#include <dithering_fragment>', `{ if (dot(vAN, vAN) < 1e-10) discard; float ndv = clamp(abs(dot(normalize(vAN), normalize(vAV))), 0.0, 1.0); // a degenerate normal would put NaN into the bloom
           float t = vTh * ${a.toFixed(3)} * (0.45 * ndv + ${rim.toFixed(3)} * pow(1.0 - ndv, ${cortexPow.toFixed(2)}));
-          gl_FragColor = vec4(vec3(exp(-t)), 1.0); }
+          ${clipGL.replace(/vDP/g, 'vDP2')}
+          gl_FragColor = vec4(${out}, 1.0); }
         #include <dithering_fragment>`);
   };
-  m.customProgramCacheKey = () => `att${a}|${rim}|${cortexPow}`;
-  return K.M(m);
+  K.M(m); // the lift and mask patch sets its own cache key, so ours goes on after it: every density compiles its own program
+  m.customProgramCacheKey = () => `ormodel|att${a}|${rim}|${cortexPow}|${mode}|${tint}|${clip}`;
+  return m;
 }
+// every mesh needs the per-vertex thickness the shader reads; solid shapes get 1
+export function thicken(root, shared = []) { root.traverse((o) => { if (o.isMesh && !o.geometry.attributes.thick) { if (shared.includes(o.geometry)) o.geometry = o.geometry.clone(); o.geometry.setAttribute('thick', new THREE.BufferAttribute(new Float32Array(o.geometry.attributes.position.count).fill(1), 1)); } }); }
 
 // a tube whose radius follows r(u) along a 3D path given in design coordinates
-function boneTube(pts, r, mat, seg = 40, rad = 10) {
+export function boneTube(pts, r, mat, seg = 40, rad = 10) {
   const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => L(x, y, z)));
   const geo = new THREE.TubeGeometry(curve, seg, 1, rad, false), p = geo.attributes.position, c = new THREE.Vector3(), v = new THREE.Vector3();
   for (let i = 0; i <= seg; i++) { const u = i / seg; curve.getPointAt(u, c); const k = r(u); for (let j = 0; j <= rad; j++) { const n = i * (rad + 1) + j; v.fromBufferAttribute(p, n).sub(c).multiplyScalar(k).add(c); p.setXYZ(n, v.x, v.y, v.z); } }
@@ -37,8 +49,8 @@ function boneTube(pts, r, mat, seg = 40, rad = 10) {
   geo.setAttribute('thick', new THREE.BufferAttribute(th, 1));
   geo.computeVertexNormals(); const m = new THREE.Mesh(geo, mat); m.renderOrder = 4; m.frustumCulled = false; return m;
 }
-const blob = (geo, mat, x, y, z, sx, sy, sz, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.copy(L(x, y, z)); m.scale.set(sx, sy, sz); m.rotation.z = rz; m.renderOrder = 4; m.frustumCulled = false; return m; };
-const SPH = new THREE.SphereGeometry(1, 40, 24), CYL = new THREE.CylinderGeometry(1, 1, 1, 24, 1);
+export const blob = (geo, mat, x, y, z, sx, sy, sz, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.copy(L(x, y, z)); m.scale.set(sx, sy, sz); m.rotation.z = rz; m.renderOrder = 4; m.frustumCulled = false; return m; };
+export const SPH = new THREE.SphereGeometry(1, 40, 24), CYL = new THREE.CylinderGeometry(1, 1, 1, 24, 1);
 
 function vertebra(K, mats, x, y, w) {
   const g = new THREE.Group();
@@ -124,7 +136,7 @@ export function xrayBody(K, scene) {
     soft: attM(K, 0.22, 0, 1), softer: attM(K, 0.1, 0, 1), softBone: attM(K, 0.16, 0.6),
   };
   const top = new THREE.Group(), body = SCENES[scene](K, mats); top.add(body);
-  body.traverse((o) => { if (o.isMesh && !o.geometry.attributes.thick) { if (o.geometry === SPH || o.geometry === CYL) o.geometry = o.geometry.clone(); o.geometry.setAttribute('thick', new THREE.BufferAttribute(new Float32Array(o.geometry.attributes.position.count).fill(1), 1)); } });
+  thicken(body, [SPH, CYL]);
   const pivot = L(180, 330, 0), rot = new THREE.Euler(), mR = new THREE.Matrix4(), mT = new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, 0);
   body.matrixAutoUpdate = false;
   return {

@@ -66,11 +66,11 @@ export const WOMEN = [
     },
     draw(R, g, D) {
       const s = R.s, b = this.bowel(R);
-      g.fillStyle = '#6a6a6a'; g.beginPath(); g.ellipse(CX, CY + 20, 150, 130, 0, 0, TAU); g.fill();
-      g.fillStyle = '#3a3a3a'; g.beginPath(); g.ellipse(CX, CY, 104, 84, 0, 0, TAU); g.fill();
+      if (!D.R3.solid) { g.fillStyle = '#6a6a6a'; g.beginPath(); g.ellipse(CX, CY + 20, 150, 130, 0, 0, TAU); g.fill();
+      g.fillStyle = '#3a3a3a'; g.beginPath(); g.ellipse(CX, CY, 104, 84, 0, 0, TAU); g.fill(); }
       for (const sp of s.spots) { if (sp.done) D.dot(g, sp.x, sp.y, 15, `rgba(255,140,60,${0.35 + 0.4 * sp.cool / 5})`); else D.ring(g, sp.x, sp.y, 14, this.covered(R, sp) ? D.C.bad : '#cfd2d6', 1.6, sp.cool > 0 ? null : [3, 3]); if (sp.cool > 0) D.ring(g, sp.x, sp.y, 30, `rgba(255,170,80,${0.4 * sp.cool / 5})`, 1); }
       if (s.heat) { const sp = s.heat.sp; g.strokeStyle = 'rgba(255,200,120,.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(sp.x - 40, 540); g.lineTo(sp.x, sp.y); g.lineTo(sp.x + 40, 540); g.stroke(); D.glow(g, sp.x, sp.y, 10 + s.heat.t * 8, 'rgba(255,150,60,'); }
-      g.fillStyle = 'rgba(150,150,150,.85)'; g.beginPath(); g.ellipse(b.x, b.y, b.rx, b.ry, 0, 0, TAU); g.fill(); D.label(g, 'bowel', b.x, b.y, '#222', 10);
+      if (!D.R3.solid) { g.fillStyle = 'rgba(150,150,150,.85)'; g.beginPath(); g.ellipse(b.x, b.y, b.rx, b.ry, 0, 0, TAU); g.fill(); } D.label(g, 'bowel', b.x, b.y, '#222', 10);
     },
     bot(R, t) {
       const s = R.s; if (s.heat) return { down: false, x: 0, y: 0 };

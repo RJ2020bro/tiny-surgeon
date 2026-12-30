@@ -183,9 +183,9 @@ export const BRAIN = [
     },
     draw(R, g, D) {
       const s = R.s;
-      g.fillStyle = '#8b8b8b'; g.beginPath(); g.ellipse(180, 330, 150, 175, 0, 0, TAU); g.fill(); g.fillStyle = '#a3a3a3'; g.beginPath(); g.ellipse(180, 330, 120, 140, 0, 0, TAU); g.fill();
+      if (!D.R3.solid) { g.fillStyle = '#8b8b8b'; g.beginPath(); g.ellipse(180, 330, 150, 175, 0, 0, TAU); g.fill(); g.fillStyle = '#a3a3a3'; g.beginPath(); g.ellipse(180, 330, 120, 140, 0, 0, TAU); g.fill(); }
       g.fillStyle = s.warn ? 'rgba(255,200,60,.55)' : 'rgba(255,220,90,.3)'; g.fillRect(s.strip.x - s.strip.w / 2, 190, s.strip.w, 280); D.label(g, 'movement strip', s.strip.x, 182, '#ffe08a', 10);
-      g.fillStyle = '#5d5d5d'; D.smoothPoly(g, s.tum); g.fill();
+      if (!D.R3.solid) { g.fillStyle = '#5d5d5d'; D.smoothPoly(g, s.tum); g.fill(); }
       D.drawGrid(g, s.G, (v, m, k) => (s.T[k] && v < 0.3 ? [120, 70, 40, 120] : D.heatColor(v)));
       g.strokeStyle = '#ff9a5a'; g.lineWidth = 2; g.setLineDash([4, 3]); D.smoothPoly(g, s.tum); g.stroke(); g.setLineDash([]);
       const e = [s.cx - Math.cos(s.a) * 200, s.cy - Math.sin(s.a) * 200]; g.strokeStyle = '#eee'; g.lineWidth = 3; g.beginPath(); g.moveTo(e[0], e[1]); g.lineTo(s.tx, s.ty); g.stroke();
@@ -234,7 +234,7 @@ export const BRAIN = [
     draw(R, g, D) {
       const s = R.s;
       for (const [cy, t, a] of [[240, s.t1, s.a1], [440, s.t2, s.a2]]) {
-        g.fillStyle = '#3a3b3e'; g.beginPath(); g.ellipse(180, cy, 130, 88, 0, 0, TAU); g.fill(); g.fillStyle = '#56575b'; g.beginPath(); g.ellipse(180, cy, 100, 64, 0, 0, TAU); g.fill();
+        if (!D.R3.solid) { g.fillStyle = '#3a3b3e'; g.beginPath(); g.ellipse(180, cy, 130, 88, 0, 0, TAU); g.fill(); g.fillStyle = '#56575b'; g.beginPath(); g.ellipse(180, cy, 100, 64, 0, 0, TAU); g.fill(); }
         g.fillStyle = '#9c9da2'; g.beginPath(); g.ellipse(t[0], t[1], 9, 6, 0.4, 0, TAU); g.fill(); if (R.step === 0) D.crosshair(g, a[0], a[1], 12, D.C.amber); else D.dot(g, a[0], a[1], 3, D.C.amber);
       }
       if (R.step >= 1) {
