@@ -150,7 +150,7 @@ export function initOps({ Save, Audio, onEnter, onExit, three = null }) {
   // ---------- run ----------
   function start(i) {
     idx = i; const def = PROCS[i]; lastStep = -1;
-    run = createRun(def, { seed: attempt++ }); paused = false; resT = 0; actKey = '';
+    run = createRun(def, { seed: attempt++ }); paused = false; resT = 0; actKey = null; // null, not '': a procedure with no buttons must still clear the last one's
     list.classList.remove('show'); ov.classList.add('show');
     for (const s of ['#or-pause', '#or-res']) q(s).classList.remove('show');
     q('.oname').textContent = def.name; $('or-goal').textContent = def.goal;
