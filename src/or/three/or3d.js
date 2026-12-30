@@ -289,7 +289,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   function emitters(R) {
     let n = 0; const hot = bloomOn ? 2.4 : 1;
     const put = (x, y, r, col, a) => { if (n >= MAXE) return; lift(x, y, 14 + zAtM(x, y), _o.position); _o.scale.setScalar(r * 2); _o.quaternion.copy(camera.quaternion); _o.updateMatrix(); emit.setMatrixAt(n, _o.matrix); emit.setColorAt(n, parseCol(col, a * hot)); n++; };
-    for (const gl of D.R3.glows) put(gl.x, gl.y, gl.r, gl.c, 0.85);
+    for (const gl of D.R3.glows) if (!curModel || gl.r <= 20) put(gl.x, gl.y, gl.r, gl.c, 0.85); // a model's own materials carry its sheen
     for (const q of R.parts) put(q.x, q.y, 7, q.color, Math.min(1, q.life * 2) * 1.2);
     emit.count = n; emit.instanceMatrix.needsUpdate = true; if (emit.instanceColor) emit.instanceColor.needsUpdate = true;
   }
