@@ -14,6 +14,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { W, H } from '../kit.js';
 import * as D from '../draw.js';
 import { createTools } from './tools3d.js';
+import { createModels } from './models3d.js';
 import { makeTissueMaps } from '../../textures.js';
 
 const IMAGING = new Set(['xray', 'ct', 'ultra', 'mri']);
@@ -82,7 +83,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   const U = {
     uProc: { value: prT }, uBg: { value: bgT }, uHm: { value: hmT }, uHs: { value: hsT }, uMicro: { value: tm.normal }, uRef: { value: new THREE.Vector3() },
     uRelief: { value: 10 }, uBowl: { value: 0 }, uDome: { value: 0 }, uField: { value: new THREE.Vector3(180, 326, 168) },
-    uMicroK: { value: 0.3 }, uDisplay: { value: 0 }, uEmis: { value: 1 }, uCap: { value: 1e4 }, uTexel: { value: 1.5 / (W / 2) }, uRound: { value: 0 },
+    uMicroK: { value: 0.3 }, uDisplay: { value: 0 }, uEmis: { value: 1 }, uCap: { value: 1e4 }, uTexel: { value: 1.5 / (W / 2) }, uRound: { value: 0 }, uLift: { value: 1 },
   };
   const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.12, envMap: env, envMapIntensity: env ? 0.55 : 0 });
   mat.onBeforeCompile = (sh) => {
@@ -178,6 +179,36 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   emit.setColorAt(0, new THREE.Color()); emit.instanceColor.setUsage(THREE.DynamicDrawUsage);
   scene.add(emit);
 
+  // ---------- sculpted models (models3d.js): heights run along the ray to the reference camera like the tissue's, and
+  // they keep to the optical field or the display like it ----------
+  const modelPatch = (m) => {
+    const prev = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => {
+      if (prev) prev(sh, r);
+      Object.assign(sh.uniforms, { uLift: U.uLift, uRef: U.uRef, uField: U.uField, uRound: U.uRound, uCap: U.uCap, uRect: U.uDisplay });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uRef; uniform float uLift; varying vec2 vDP;')
+        .replace('#include <project_vertex>', `vec4 liftW = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+          liftW = instanceMatrix * liftW;
+          #endif
+          liftW = modelMatrix * liftW; vDP = vec2(liftW.x + ${(W / 2).toFixed(1)}, ${(H / 2).toFixed(1)} - liftW.y);
+          { vec3 p0 = vec3(liftW.xy, 0.0); liftW.xyz = mix(liftW.xyz, p0 + normalize(uRef - p0) * liftW.z, uLift); }
+          vec4 mvPosition = viewMatrix * liftW; gl_Position = projectionMatrix * mvPosition;`)
+        .replace('#include <worldpos_vertex>', 'vec4 worldPosition = liftW;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uField; uniform float uRound, uCap, uRect; varying vec2 vDP;')
+        .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+          { float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)); if (l > uCap) gl_FragColor.rgb *= uCap / l; }
+          { vec2 d = (vDP - uField.xy) / uField.z; float k = mix(1.0, 1.0 - smoothstep(0.975, 1.0, length(d)), uRound);
+            if (uRect > 0.5 && (vDP.x < 0.0 || vDP.x > ${W.toFixed(1)} || vDP.y < 0.0 || vDP.y > ${H.toFixed(1)})) k = 0.0;
+            if (k < 0.002) discard; gl_FragColor.rgb *= k; }`);
+    };
+    m.customProgramCacheKey = () => 'ormodel';
+    return m;
+  };
+  const models = createModels({ env, hi, patch: modelPatch });
+  let curModel = null;
+  const mLight = new THREE.DirectionalLight(0xfff1e2, 0); mLight.position.set(-300, 500, 700); scene.add(mLight, mLight.target);
+
   // ---------- state ----------
   let view = null, bgKey = '', V = VIEWS.scope, bloomOn = true;
   const par = { x: 0, y: 0 };
@@ -219,11 +250,16 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
     probe.visible = v === 'ultra'; probe.position.set(0, H / 2 - 124, 6); probe.rotation.set(0.55, 0, 0);
     mat.roughness = V.rough; mat.clearcoat = V.coat; mat.clearcoatRoughness = disp ? 0.12 : 0.14; mat.envMapIntensity = env ? (disp ? 0.9 : 0.45) : 0;
     // light rigs
+    const ks = curModel && curModel.keyScale ? curModel.keyScale : 1;
     if (V.light === 'scope') { key.intensity = 2.6e6; key.decay = 2; key.angle = 0.75; key.penumbra = 0.8; hemi.intensity = 0.12; rim.intensity = 0.05; }
     else if (V.light === 'coax') { key.intensity = 3.2e6; key.decay = 2; key.angle = 0.55; key.penumbra = 0.7; hemi.intensity = 0.35; rim.intensity = 0.2; }
     else if (V.light === 'lamp') { key.intensity = 5.5e6; key.decay = 2; key.angle = 0.5; key.penumbra = 0.65; hemi.intensity = 0.4; rim.intensity = 0.3; }
     else { key.intensity = 0; key.decay = 2; key.angle = 0.9; key.penumbra = 1; hemi.intensity = 0.2; rim.intensity = 0.15; } // a display: lit from within, the glass only reflects the room
     D.R3.tools3d = !disp;
+    U.uLift.value = curModel ? (curModel.free ? 0 : curModel.lift ?? 1) : 1;
+    if (curModel) { U.uRelief.value = 2; U.uBowl.value = 0; U.uDome.value = 0; key.intensity *= ks; }
+    tissue.visible = !(curModel && curModel.hide);
+    const ml = curModel && curModel.light; mLight.intensity = ml ? ml.i : 0; if (ml) { mLight.position.set(ml.dir[0] * 1000, ml.dir[1] * 1000, ml.dir[2] * 1000); hemi.intensity = ml.fill; }
     layout();
     const k = v + '|' + (sceneKey || '');
     if (k !== bgKey) { bgKey = k; paintBg(); }
@@ -252,7 +288,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
   const parseCol = (s, a = 1) => { const hit = colCache.get(s); if (hit) return _c.copy(hit).multiplyScalar(a); const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(s); if (m) _c.setRGB(+m[1] / 255, +m[2] / 255, +m[3] / 255, THREE.SRGBColorSpace); else { try { _c.setStyle(s); } catch (e) { _c.set(0xffffff); } } if (colCache.size < 256) colCache.set(s, _c.clone()); return _c.multiplyScalar(a); };
   function emitters(R) {
     let n = 0; const hot = bloomOn ? 2.4 : 1;
-    const put = (x, y, r, col, a) => { if (n >= MAXE) return; lift(x, y, 14 + zAt(x, y), _o.position); _o.scale.setScalar(r * 2); _o.quaternion.copy(camera.quaternion); _o.updateMatrix(); emit.setMatrixAt(n, _o.matrix); emit.setColorAt(n, parseCol(col, a * hot)); n++; };
+    const put = (x, y, r, col, a) => { if (n >= MAXE) return; lift(x, y, 14 + zAtM(x, y), _o.position); _o.scale.setScalar(r * 2); _o.quaternion.copy(camera.quaternion); _o.updateMatrix(); emit.setMatrixAt(n, _o.matrix); emit.setColorAt(n, parseCol(col, a * hot)); n++; };
     for (const gl of D.R3.glows) put(gl.x, gl.y, gl.r, gl.c, 0.85);
     for (const q of R.parts) put(q.x, q.y, 7, q.color, Math.min(1, q.life * 2) * 1.2);
     emit.count = n; emit.instanceMatrix.needsUpdate = true; if (emit.instanceColor) emit.instanceColor.needsUpdate = true;
@@ -267,6 +303,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
     return U.uBowl.value * (1 - r2) + U.uDome.value * (1 - r2) * (1 - r2) + U.uRelief.value * 0.7;
   }
 
+  const zAtM = (x, y) => (curModel && curModel.zAt ? curModel.zAt(x, y) : zAt(x, y));
   let ovC = null, ovG = null, ovS = 1;
   return {
     scene, camera, S,
@@ -279,6 +316,8 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
     setBloom(b) { bloomOn = b; U.uCap.value = b ? 1.1 : 1e4; },
     frame(R, dt) {
       const def = R.def;
+      const wantM = models.get(def.id);
+      if (wantM !== curModel) { if (curModel) scene.remove(curModel.anchor); curModel = wantM; if (wantM) scene.add(wantM.anchor); view = null; }
       if (view !== def.view || bgKey !== def.view + '|' + (def.scene || '')) setView(def.view, def.scene);
       if (vw !== innerWidth || vh !== innerHeight) layout();
       // overlay canvas: design-sized, crisp at the device ratio, mapped onto the tilted plane by CSS
@@ -292,6 +331,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       def.draw(R, prG, D);
       prG.restore();
       R3.on = false;
+      if (curModel) { prG.setTransform(1, 0, 0, 1, 0, 0); prG.clearRect(0, 0, TEXW, TEXH); curModel.update(R, dt); }
       if (ovG) { ovG.setTransform(ovS, 0, 0, ovS, 0, 0); D.readouts(ovG, R, def.view); if (R.I && R.I.down && R.offset) D.lead(ovG, R.I); }
       hmG.clearRect(0, 0, hmC.width, hmC.height); hmG.drawImage(prC, 0, 0, hmC.width, hmC.height); hmT.needsUpdate = true;
       hsG.clearRect(0, 0, hsC.width, hsC.height); hsG.drawImage(hmC, 0, 0, hsC.width, hsC.height); hsT.needsUpdate = true;
@@ -303,7 +343,7 @@ export function createOR3D({ renderer, TIER, envOK, render }) {
       camera.position.x += par.x + (R.shake > 0 ? Math.sin(R.t * 61) * 5 * R.shake : 0); camera.position.y += par.y + (R.shake > 0 ? Math.cos(R.t * 47) * 5 * R.shake : 0);
       camera.updateMatrixWorld();
       placeLights(tx, ty);
-      tools.update(R3.tools, zAt, lift, V.light === 'scope' ? 1.25 : 0);
+      tools.update(R3.tools, zAtM, lift, V.light === 'scope' ? 1.25 : 0);
       emitters(R);
       if (ovC) { const q = quad(camera); Hcss = homography([[0, 0], [W, 0], [W, H], [0, H]], q); const h = Hcss; ovC.style.transform = `matrix3d(${h[0]},${h[3]},0,${h[6]},${h[1]},${h[4]},0,${h[7]},0,0,1,0,${h[2]},${h[5]},0,${h[8]})`; }
       renderer.shadowMap.enabled = true; render(scene, camera, dt); renderer.shadowMap.enabled = false; // the story scene keeps no shadow maps
